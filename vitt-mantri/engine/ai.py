@@ -5,8 +5,15 @@ import re
 import requests
 
 from .universe import COMPANIES
+from .resolver import resolve
+from .seed import all_companies
 
-KNOWN = sorted({m["ticker"] for m in COMPANIES.values()})
+# Live seed: full listed universe (5,000+) with curated overrides.
+# Fetched once at import; cached to disk (24h) by seed module.
+try:
+    KNOWN = sorted({m["ticker"] for m in all_companies().values()})
+except Exception:
+    KNOWN = []
 
 
 def configured():
@@ -46,6 +53,7 @@ def _extract_json(text):
 def interpret_batch(decoded):
     if not configured() or not decoded:
         return {}, "rules"
+    session = requests.Session()
     payload = []
     for item in decoded[:24]:
         payload.append({
@@ -66,7 +74,7 @@ def interpret_batch(decoded):
         "Return JSON only: {\"items\":[{\"id\":\"...\",\"meaning\":\"one or two sentences\","
         "\"signals\":[{\"ticker\":\"TCS\",\"hop\":\"direct|indirect\",\"action\":\"BUY|SELL|WATCH\","
         "\"why\":\"short mechanism\"}]}]}. "
-        "Tickers must be from this list: " + ", ".join(KNOWN) + ". Max 8 signals per headline."
+        "Tickers are validated live; you may reference any ticker, but we will verify it exists via a live search. Max 8 signals per headline."
     )
     body = {
         "model": _model(),
@@ -109,6 +117,14 @@ def interpret_batch(decoded):
                 why = str(s.get("why") or "AI mapped financial impact.").strip()[:180]
                 if ticker in allowed:
                     signals.append({"ticker": ticker, "hop": hop, "action": action, "why": why})
+                else:
+                    # Validate via live resolution (Yahoo Finance search) with 10s timeout
+                    try:
+                        resolved = resolve(session, ticker, timeout=10)
+                        if resolved.get("ticker"):
+                            signals.append({"ticker": ticker, "hop": hop, "action": action, "why": why})
+                    except Exception:
+                        pass
             out[row["id"]] = {
                 "meaning": str(row.get("meaning") or "").strip()[:420],
                 "signals": signals[:8],

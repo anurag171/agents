@@ -111,11 +111,29 @@ function renderBoard(el, rows, action) {
     .slice(0, 12)
     .map((r) => {
       const hop = r.direct_buy + r.direct_sell >= r.indirect_buy + r.indirect_sell ? "direct" : "indirect";
+      const star = r.watchlist ? '<span class="wl" title="on your watchlist">★</span>' : "";
       return `<li class="row">
-        <div class="ticker">${r.ticker}</div>
+        <div class="ticker">${r.ticker}${star}</div>
         <div class="why">${r.why || "Aggregated from live headlines."}<div class="muted">${hop} · conv ${r.conviction}/5 · ${r.headlines.length} prints</div></div>
         <div class="chip ${r.action.toLowerCase()}">${r.action} ${r.net > 0 ? "+" : ""}${r.net}</div>
       </li>`;
+    })
+    .join("");
+}
+
+function renderTape() {
+  const el = $("tape");
+  const rows = DATA.tape || [];
+  if (!rows.length) {
+    el.innerHTML = '<span class="muted">tape unavailable</span>';
+    return;
+  }
+  el.innerHTML = rows
+    .map((t) => {
+      if (t.price == null) return `<span class="tick na"><b>${t.label}</b> n/a</span>`;
+      const cls = (t.change_pct || 0) > 0 ? "up" : (t.change_pct || 0) < 0 ? "dn" : "fl";
+      const arrow = cls === "up" ? "▲" : cls === "dn" ? "▼" : "•";
+      return `<span class="tick ${cls}"><b>${t.label}</b> ${t.price} <i>${arrow} ${t.change_pct == null ? "n/a" : t.change_pct + "%"}</i></span>`;
     })
     .join("");
 }
@@ -141,6 +159,7 @@ function renderHint(newsCount) {
 }
 
 function render() {
+  renderTape();
   renderStats();
   renderBoard($("buys"), DATA.board || [], "BUY");
   renderBoard($("sells"), DATA.board || [], "SELL");

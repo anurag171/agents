@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
@@ -26,10 +26,13 @@
         <div class="clock" id="clock">--</div>
         <div class="meta" id="meta">scraping India + global tape</div>
       </div>
+            {% include "_nav.html" %}
       <button id="theme" type="button" aria-label="Toggle theme">Dark</button>
       <button id="refresh" type="button">Force scrape</button>
     </div>
   </header>
+
+  <section class="tape" id="tape" aria-label="market tape"></section>
 
   <section class="disclaimer">
     Educational impact map from public headlines. Not personalized investment advice. Positions can be wrong, late, or already priced. Bloomberg / Reuters / FT / WSJ often paywall — RSS headlines still map.

@@ -342,3 +342,72 @@ footer { padding: 28px 22px 40px; font-size: 12px; color: var(--muted); }
   .mast { flex-direction: column; align-items: flex-start; }
   h1 { font-size: 26px; }
 }
+
+/* ---- market tape ---- */
+.tape {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--line, rgba(128,128,128,.25));
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 12.5px;
+}
+.tape .tick b { font-weight: 600; opacity: .85; margin-right: 4px; }
+.tape .tick i { font-style: normal; }
+.tape .tick.up i { color: #35c77c; }
+.tape .tick.dn i { color: #ff6b6b; }
+.tape .tick.fl i { color: #c9b458; }
+.tape .tick.na { opacity: .45; }
+.row .ticker .wl { color: #f5c04a; font-size: 11px; margin-left: 4px; }
+
+/* ---- primary navigation menu ---- */
+.nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow);
+}
+.nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+.nav a:hover { color: var(--ink); background: var(--card); }
+.nav a.active {
+  color: #04120f;
+  background: linear-gradient(135deg, var(--gold-2), var(--gold));
+}
+
+/* ---- inner page header (screener / listing) ---- */
+.subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.subhead .brand { text-decoration: none; color: inherit; }
+.subhead .brand h1 { font-size: 22px; }
+.subhead .seal { width: 42px; height: 42px; border-radius: 13px; font-size: 14px; }
+.page-title {
+  font-family: Syne, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  margin: 0 0 4px;
+}

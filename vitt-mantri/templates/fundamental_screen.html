@@ -1,0 +1,476 @@
+﻿<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fundamental Screener — Vitta-Mantri</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <style>
+    .fund-wrap { max-width: 1000px; margin: 26px auto 70px; padding: 0 22px; position: relative; z-index: 1; }
+    .fund-card { border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; margin-bottom: 16px; background: var(--card); box-shadow: var(--shadow); backdrop-filter: blur(18px); }
+    .fund-card h2 { margin: 0 0 12px; font-size: 20px; letter-spacing: -0.4px; }
+    .sec-title { font-family: Syne, sans-serif; font-size: 17px; font-weight: 700; margin: 4px 0 12px; }
+    .sub-title { font-family: Syne, sans-serif; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+    .grid { display: grid; gap: 12px; }
+    .cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .cols-4 { grid-template-columns: repeat(4, 1fr); }
+    .cols-stock { grid-template-columns: 3fr 1fr; }
+    .cols-peer { grid-template-columns: 3fr 1fr; align-items: end; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .field .help { font-size: 11px; color: var(--muted); opacity: .85; }
+    input[type="text"], input[type="number"], select, textarea { background: var(--bg-2); border: 1px solid var(--line); color: var(--ink); padding: 10px 12px; border-radius: 10px; font-size: 14px; font-family: inherit; outline: none; width: 100%; }
+    input:focus, select:focus, textarea:focus { border-color: var(--gold); }
+    input:disabled, select:disabled { opacity: .5; }
+    .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); }
+    .check input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--gold); }
+    .btn { background: linear-gradient(135deg, var(--gold-2), var(--gold)); color: #04120f; border: none; padding: 11px 22px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .btn:hover { filter: brightness(1.06); }
+    .btn:disabled { opacity: .6; cursor: wait; }
+    .link-btn { background: transparent; border: 1px solid var(--line); color: var(--ink); padding: 5px 12px; border-radius: 999px; font-size: 12px; cursor: pointer; }
+    .link-btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+    .link-btn:disabled { opacity: .4; cursor: default; }
+    .verdict-chip { display: inline-block; padding: 6px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; letter-spacing: .5px; margin: 4px 0 8px; }
+    .verdict-chip.bc { background: var(--buy-bg); color: var(--buy); border: 1px solid var(--buy); }
+    .verdict-chip.wl { background: var(--watch-bg); color: var(--watch); border: 1px solid var(--watch); }
+    .verdict-chip.av { background: var(--sell-bg); color: var(--sell); border: 1px solid var(--sell); }
+    .verdict-chip.ih { background: var(--glass); color: var(--muted); border: 1px solid var(--line); }
+    .verdict-chip.ahf { background: var(--sell-bg); color: var(--sell); border: 1px solid var(--sell); }
+    .verdict-chip.sm { padding: 3px 10px; font-size: 11px; margin: 0; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0 6px; }
+    .metric { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--glass); }
+    .metric .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    .metric .value { font-size: 21px; font-weight: 700; font-family: "IBM Plex Mono", monospace; margin-top: 4px; }
+    .gates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 10px; }
+    .gate { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--glass); }
+    .gate .gtitle { font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }
+    .gate .gdetail { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+    .gstatus.pass { color: var(--buy); }
+    .gstatus.fail { color: var(--sell); }
+    .gstatus.unknown { color: var(--watch); }
+    .gstatus.skipped { color: #7aa7ff; }
+    .reason { margin: 3px 0; font-size: 13px; }
+    .box-err { border: 1px solid var(--sell); background: var(--sell-bg); color: var(--sell); border-radius: 10px; padding: 10px 12px; font-size: 13px; margin: 8px 0; }
+    .box-warn { border: 1px solid var(--watch); background: var(--watch-bg); color: var(--watch); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 8px 0; }
+    .box-info { border: 1px solid var(--line); background: var(--glass); color: var(--ink); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 8px 0; }
+    .caption { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    details.exp { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 10px 0; background: var(--glass); }
+    details.exp summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+    details.exp .exp-body { margin-top: 10px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+    table.hist { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table.hist th { text-align: left; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    table.hist td { padding: 8px; border-bottom: 1px solid var(--line); }
+    table.hist tbody tr { cursor: pointer; }
+    table.hist tbody tr:hover { background: var(--glass); }
+    table.hist tbody tr.sel { background: var(--glass); outline: 1px solid var(--gold); }
+    .table-wrap { overflow-x: auto; }
+    .pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; font-size: 12px; color: var(--muted); }
+    .num { font-family: "IBM Plex Mono", monospace; white-space: nowrap; }
+    .hidden { display: none !important; }
+    .err { color: var(--sell); font-size: 13px; margin: 8px 0; }
+    .ok { color: var(--buy); font-size: 13px; margin: 8px 0; }
+    @media (max-width: 760px) {
+      .cols-3, .cols-4, .cols-stock, .cols-peer, .gates, .metrics { grid-template-columns: 1fr; }
+      .subhead { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="orb orb-a"></div>
+  <div class="orb orb-b"></div>
+  <div class="fund-wrap">
+    <header class="subhead">
+      <a class="brand" href="/">
+        <div class="seal">VM</div>
+        <div>
+          <p class="kicker">वित्त मंत्री · fundamental</p>
+          <h1>Vitta-Mantri</h1>
+        </div>
+      </a>
+      {% include "_nav.html" %}
+    </header>
+
+    <h2 class="page-title">Fundamental Screener</h2>
+    <p class="caption" style="margin:0 0 16px">Evaluate an Indian stock against six fundamental gates and three trapdoors.</p>
+
+    <div id="alertBox"></div>
+
+    <form id="screenForm">
+      <div class="fund-card">
+        <div class="sec-title">Stock</div>
+        <div class="grid cols-stock" style="margin-bottom:12px">
+          <div class="field">
+            <label for="ticker">Ticker</label>
+            <input id="ticker" type="text" placeholder="RELIANCE" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="exchange">Exchange</label>
+            <select id="exchange">
+              <option value="NSE">NSE</option>
+              <option value="BSE">BSE</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid cols-peer">
+          <div class="field">
+            <label for="peers">Peer tickers (required unless LLM is used)</label>
+            <input id="peers" type="text" placeholder="KPRMILL, TRIDENT" autocomplete="off" />
+            <span class="help">Enter 2–3 comparable companies; Gate 4 remains unknown without peers.</span>
+          </div>
+          <div class="field">
+            <label class="check" title="{{ 'Available: ' + providers|join(' -> ') if providers else 'No LLM provider configured.' }}">
+              <input id="useLlmPeers" type="checkbox" {% if not providers %}disabled{% endif %} />
+              Auto-find peers via LLM
+            </label>
+            <span class="help">{{ 'LLM chain: ' + providers|join(' -> ') if providers else 'No LLM provider configured.' }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="fund-card">
+        <div class="sec-title">Manual checks</div>
+        <label class="check" style="margin-bottom:12px">
+          <input id="manualChecked" type="checkbox" />
+          I checked promoter shareholding and pledge data on screener.in
+        </label>
+        <div class="grid cols-stock">
+          <div class="field">
+            <label for="pledged">Promoter shares pledged (%)</label>
+            <input id="pledged" type="number" min="0" max="100" step="0.1" value="0" disabled />
+            <span class="help">Only enable the manual check after verifying current filings.</span>
+          </div>
+          <div class="field">
+            <label for="trend">Promoter holding trend</label>
+            <select id="trend" disabled>
+              <option value="">Not checked</option>
+              <option value="stable_or_rising">Stable / rising</option>
+              <option value="falling">Falling</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="fund-card">
+        <div class="sec-title">Trapdoor flags</div>
+        <div class="grid cols-3">
+          <label class="check"><input id="auditorResigned" type="checkbox" /> Auditor resigned / qualified opinion</label>
+          <label class="check"><input id="dilution" type="checkbox" /> Repeated equity dilution</label>
+          <label class="check"><input id="tipReceived" type="checkbox" /> Stock came from a tip / target-price message</label>
+        </div>
+      </div>
+
+      <div class="fund-card">
+        <div class="sec-title">Analysis</div>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
+          <label class="check" title="{{ 'Available: ' + providers|join(' -> ') if providers else 'No LLM provider configured.' }}">
+            <input id="llmAnalyze" type="checkbox" {% if not providers %}disabled{% endif %} />
+            Ask LLM to interpret the verdict
+          </label>
+          <label class="check" style="{% if not supabase_ready %}display:none{% endif %}">
+            <input id="forceRefresh" type="checkbox" />
+            Force fresh fetch (ignore 3-hour Supabase cache)
+          </label>
+          <span class="help" style="font-size:11px;color:var(--muted)">A screen with the same inputs on the same IST date is served from Supabase if it is under 3 hours old.</span>
+        </div>
+        <button id="runBtn" class="btn" type="submit">Run screen</button>
+        <span id="runStatus" class="caption" style="margin-left:12px"></span>
+      </div>
+    </form>
+
+    <div id="resultWrap" class="hidden">
+      <div class="fund-card">
+        <span class="sub-title">Result</span>
+        <div id="resultMeta" class="caption" style="margin:6px 0 0"></div>
+        <div id="resultBody"></div>
+      </div>
+    </div>
+
+    <div class="fund-card" style="margin-top:22px">
+      <span class="sub-title">History</span>
+      <h2 style="margin-top:4px">Previous screenings</h2>
+      <p class="caption" style="margin-top:0">Saved screener assessments from Supabase in pages, newest first. Click a row to open its read-only assessment report.</p>
+      <div style="display:flex;gap:10px;align-items:end;max-width:220px;margin-bottom:10px">
+        <div class="field">
+          <label for="pageSize">Rows per page</label>
+          <select id="pageSize">
+            <option value="5">5</option>
+            <option value="10" selected>10</option>
+            <option value="20">20</option>
+            <option value="50">50</option>
+          </select>
+        </div>
+      </div>
+      <div id="historyArea"><div class="caption">loading…</div></div>
+    </div>
+
+    <div id="historyReportWrap" class="fund-card hidden">
+      <span class="sub-title">Read-only screening report</span>
+      <div id="historyReportMeta" class="caption" style="margin:6px 0 0"></div>
+      <div id="historyReportBody"></div>
+    </div>
+  </div>
+
+  <script>
+    var VCLASS = {
+      "BUY_CANDIDATE": "bc", "BUY_CANDIDATE_WATCH_PRICE": "bc", "WATCHLIST": "wl",
+      "AVOID": "av", "AVOID_HARD_FAIL": "ahf", "INSUFFICIENT_DATA": "ih", "UNKNOWN": "ih"
+    };
+    var GATE_LABELS = {
+      "real_earnings": "Real earnings", "growth": "Profit growth", "returns": "Return on equity",
+      "valuation": "Peer valuation", "balance_sheet": "Balance sheet", "promoters": "Promoter quality"
+    };
+    var LLM_AVAILABLE = {{ 'true' if providers else 'false' }};
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+      });
+    }
+    function isNum(v) { return v !== null && v !== undefined && v !== "" && !isNaN(Number(v)); }
+    function fmt(v, digits, suffix) {
+      return isNum(v) ? Number(v).toFixed(digits) + (suffix || "") : "N/A";
+    }
+
+    function showAlert(html, kind) {
+      $("alertBox").innerHTML = html ? '<div class="box-' + (kind || "err") + '">' + html + '</div>' : "";
+    }
+
+    function gateStatus(g, facts) {
+      if (g.passed === true) return "PASS";
+      if (g.passed === false) return "FAIL";
+      if (g.name === "balance_sheet" && facts && facts.is_bank) return "SKIPPED";
+      return "UNKNOWN";
+    }
+
+    function renderReport(container, facts, result) {
+      facts = facts || {};
+      result = result || {};
+      var verdict = result.verdict || "UNKNOWN";
+      var vclass = VCLASS[verdict] || "ih";
+      var gates = result.gates || [];
+      var passed = gates.filter(function (g) { return g.passed === true; }).length;
+      var decided = gates.filter(function (g) { return g.passed !== null && g.passed !== undefined; }).length;
+      if (!gates.length) { passed = result.score || 0; decided = result.decided_count || 0; }
+
+      var html = '';
+      html += '<h2 style="margin:14px 0 2px;font-size:24px">' + esc(facts.name || result.ticker || "") + '</h2>';
+      var sub = [facts.sector, facts.industry].filter(Boolean).join(" · ");
+      if (sub) html += '<div class="caption" style="margin-top:0">' + esc(sub) + '</div>';
+      html += '<div style="margin-top:8px"><span class="verdict-chip ' + vclass + '">' + esc(verdict.replace(/_/g, " ")) + '</span></div>';
+      html += '<div class="caption">' + passed + ' gates passed · ' + decided + ' of 6 determined</div>';
+
+      if (result.trapdoor && result.trapdoor.length) {
+        html += '<div class="box-err">Hard-fail trapdoor: ' + esc(result.trapdoor.join("; ")) + '</div>';
+      }
+      (result.reasons || []).forEach(function (r) {
+        html += '<p class="reason">' + esc(r) + '</p>';
+      });
+      (result.peer_warnings || []).forEach(function (w) {
+        html += '<div class="box-warn">' + esc(w) + '</div>';
+      });
+
+      if (result.llm_note) {
+        html += '<details class="exp" open><summary>LLM interpretation</summary><div class="exp-body">' + esc(result.llm_note) + '</div></details>';
+      }
+
+      html += '<div class="sec-title" style="margin-top:16px">Fundamental snapshot</div>';
+      html += '<div class="metrics">' +
+        '<div class="metric"><div class="label">P/E</div><div class="value">' + fmt(facts.pe, 2) + '</div></div>' +
+        '<div class="metric"><div class="label">ROE</div><div class="value">' + fmt(isNum(facts.roe) ? facts.roe * 100 : null, 2, "%") + '</div></div>' +
+        '<div class="metric"><div class="label">Debt / equity</div><div class="value">' + fmt(facts.debt_to_equity, 2, "%") + '</div></div>' +
+        '<div class="metric"><div class="label">3-year profit CAGR</div><div class="value">' + fmt(facts.profit_cagr_3y, 2, "%") + '</div></div>' +
+        '</div>';
+
+      html += '<div class="sec-title" style="margin-top:16px">Gate indicators</div>';
+      html += '<div class="gates">' + gates.map(function (g) {
+        var st = gateStatus(g, facts);
+        var label = GATE_LABELS[g.name] || String(g.name || "").replace(/_/g, " ");
+        return '<div class="gate">' +
+          '<div class="gtitle"><span>' + esc(label) + '</span><span class="gstatus ' + st.toLowerCase() + '">' + st + '</span></div>' +
+          '<div class="gdetail">' + esc(g.detail || "") + '</div>' +
+          '</div>';
+      }).join("") + '</div>';
+
+      if (verdict === "INSUFFICIENT_DATA") {
+        html += '<div class="box-info">The screener instructions require at least four determined gates. Check missing fundamentals and verify promoter data on screener.in.</div>';
+      }
+      html += '<div class="caption">Screening indicators only—not investment advice. Verify source data and filings before making decisions. Promoter information is entered manually.</div>';
+
+      container.innerHTML = html;
+    }
+
+    function currentRunParams() {
+      var params = new URLSearchParams();
+      params.set("ticker", $("ticker").value.trim());
+      params.set("exchange", $("exchange").value);
+      params.set("save", "1");
+      var peers = $("peers").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+      if (peers.length) params.set("peers", peers.join(","));
+      if ($("manualChecked").checked) {
+        params.set("promoter_pledged", $("pledged").value || "0");
+        if ($("trend").value) params.set("promoter_trend", $("trend").value);
+      }
+      if ($("auditorResigned").checked) params.set("auditor_resigned", "1");
+      if ($("dilution").checked) params.set("dilution", "1");
+      if ($("tipReceived").checked) params.set("tip_received", "1");
+      var runLlm = $("llmAnalyze").checked;
+      if (runLlm) params.set("llm_analyze", "1");
+      if ($("forceRefresh").checked) params.set("force_refresh", "1");
+      params.set("llm_peers", $("useLlmPeers").checked ? "1" : "0");
+      return params;
+    }
+
+    function renderRunInfo(d) {
+      var parts = [];
+      if (d.source === "cache") {
+        parts.push('<span style="color:var(--gold)">Loaded from Supabase cache — screened at ' + esc(d.screened_time || d.screened_at || "") + ' IST</span>');
+      } else if (d.saved) {
+        parts.push('<span style="color:var(--buy)">Saved to Supabase screener cache' + (d.screened_time ? ' at ' + esc(d.screened_time) + ' IST' : '') + '</span>');
+      } else if (d.save_error) {
+        parts.push('<span style="color:var(--watch)">Supabase cache save skipped: ' + esc(String(d.save_error).slice(0, 200)) + '</span>');
+      }
+      if (d.result && d.result.peer_source) parts.push("Peer source: " + esc(d.result.peer_source));
+      if (d.facts && isNum(d.facts.price)) parts.push("Price ₹" + Number(d.facts.price).toFixed(2));
+      $("resultMeta").innerHTML = parts.join(" · ");
+    }
+
+    $("manualChecked").addEventListener("change", function () {
+      var on = $("manualChecked").checked;
+      $("pledged").disabled = !on;
+      $("trend").disabled = !on;
+    });
+
+    $("screenForm").addEventListener("submit", async function (e) {
+      e.preventDefault();
+      showAlert("");
+      $("resultWrap").classList.add("hidden");
+      var ticker = $("ticker").value.trim();
+      if (!ticker) { showAlert("Enter a stock ticker."); return; }
+      var params = currentRunParams();
+      if (!params.get("peers") && !$("useLlmPeers").checked) {
+        showAlert("Enter at least two peer tickers (or enable LLM auto-find) to evaluate Gate 4.");
+        return;
+      }
+      $("runBtn").disabled = true;
+      $("runStatus").textContent = "Screening " + ticker.toUpperCase() + " — fetching fundamentals…";
+      try {
+        var r = await fetch("/api/fundamental/screen?" + params.toString());
+        var d = await r.json();
+        if (!r.ok || d.error) {
+          showAlert(esc(d.error || ("Screen failed (HTTP " + r.status + ")")));
+          return;
+        }
+        renderReport($("resultBody"), d.facts, d.result);
+        renderRunInfo(d);
+        $("resultWrap").classList.remove("hidden");
+        $("resultWrap").scrollIntoView({ behavior: "smooth", block: "start" });
+        loadHistory(1);
+      } catch (exc) {
+        showAlert("Could not complete the screen: " + esc(exc.message));
+      } finally {
+        $("runBtn").disabled = false;
+        $("runStatus").textContent = "";
+      }
+    });
+
+    /* ---------------- previous screenings ---------------- */
+    var histPage = 1, histPages = 1, histRows = [], histSelected = null;
+
+    async function loadHistory(page) {
+      histPage = page || 1;
+      $("historyReportWrap").classList.add("hidden");
+      histSelected = null;
+      var size = parseInt($("pageSize").value, 10) || 10;
+      try {
+        var r = await fetch("/api/fundamental/saved?page=" + histPage + "&page_size=" + size);
+        var d = await r.json();
+        if (!r.ok || d.error) {
+          $("historyArea").innerHTML = '<div class="box-warn">' + esc(d.error || "Could not load previous screenings from Supabase.") + '</div>';
+          return;
+        }
+        histRows = d.rows || [];
+        histPages = d.pages || 1;
+        if (!d.total) {
+          $("historyArea").innerHTML = '<div class="box-info">No previous screenings saved yet. Run a screen to create the first one.</div>';
+          return;
+        }
+        renderHistory(d);
+      } catch (exc) {
+        $("historyArea").innerHTML = '<div class="box-warn">Could not load previous screenings: ' + esc(exc.message) + '</div>';
+      }
+    }
+
+    function pagerHtml(idPrefix) {
+      return '<div class="pager">' +
+        '<button type="button" class="link-btn" data-' + idPrefix + '="prev"' + (histPage <= 1 ? " disabled" : "") + '>← Newer</button>' +
+        '<span>Page ' + histPage + ' of ' + histPages + '</span>' +
+        '<button type="button" class="link-btn" data-' + idPrefix + '="next"' + (histPage >= histPages ? " disabled" : "") + '>Older →</button>' +
+        '</div>';
+    }
+
+    function renderHistory(d) {
+      var rowsHtml = (d.rows || []).map(function (row, idx) {
+        var facts = row.facts || {};
+        var res = row.result || {};
+        var v = res.verdict || "UNKNOWN";
+        return '<tr data-idx="' + idx + '">' +
+          '<td>' + esc(row.screened_date || "") + '</td>' +
+          '<td>' + esc(row.screened_time || "") + '</td>' +
+          '<td><b>' + esc(row.ticker || facts.ticker || "") + '</b></td>' +
+          '<td>' + esc(facts.name || "") + '</td>' +
+          '<td><span class="verdict-chip sm ' + (VCLASS[v] || "ih") + '">' + esc(v.replace(/_/g, " ")) + '</span></td>' +
+          '<td class="num">' + esc(res.score || 0) + '</td>' +
+          '<td class="num">' + esc(res.decided_count || 0) + '</td>' +
+          '<td class="num">' + fmt(facts.price, 2) + '</td>' +
+          '<td class="num">' + fmt(facts.pe, 2) + '</td>' +
+          '<td class="num">' + (isNum(facts.roe) ? (facts.roe * 100).toFixed(2) : "N/A") + '</td>' +
+          '<td>' + esc((res.reasons || []).join(" · ").slice(0, 180)) + '</td>' +
+          '</tr>';
+      }).join("");
+
+      $("historyArea").innerHTML =
+        pagerHtml("h1") +
+        '<div class="table-wrap"><table class="hist"><thead><tr>' +
+        '<th>Date</th><th>Time IST</th><th>Ticker</th><th>Company</th><th>Verdict</th>' +
+        '<th>Passed</th><th>Decided</th><th>Price</th><th>P/E</th><th>ROE %</th><th>Reasons</th>' +
+        '</tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
+        (histPages > 1 ? pagerHtml("h2") : "") +
+        '<div class="caption">' + (histSelected === null ? "Select a row in the table above to view its full read-only assessment." : "") + '</div>';
+
+      $("historyArea").querySelectorAll("button[data-h1], button[data-h2]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var dir = b.getAttribute("data-h1") || b.getAttribute("data-h2");
+          if (dir === "prev" && histPage > 1) loadHistory(histPage - 1);
+          if (dir === "next" && histPage < histPages) loadHistory(histPage + 1);
+        });
+      });
+      $("historyArea").querySelectorAll("tbody tr").forEach(function (tr) {
+        tr.addEventListener("click", function () {
+          var idx = parseInt(tr.getAttribute("data-idx"), 10);
+          var row = histRows[idx];
+          if (!row) return;
+          histSelected = idx;
+          $("historyArea").querySelectorAll("tbody tr").forEach(function (other) { other.classList.remove("sel"); });
+          tr.classList.add("sel");
+          var facts = row.facts || {};
+          var meta = [];
+          if (row.screened_date) meta.push("Screened " + row.screened_date);
+          if (row.screened_time) meta.push("at " + row.screened_time + " IST");
+          if (row.ticker) meta.push("Ticker " + row.ticker);
+          if (isNum(facts.price)) meta.push("Price ₹" + Number(facts.price).toFixed(2));
+          $("historyReportMeta").textContent = meta.join(" · ");
+          renderReport($("historyReportBody"), facts, row.result || {});
+          $("historyReportWrap").classList.remove("hidden");
+          $("historyReportWrap").scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      });
+    }
+
+    $("pageSize").addEventListener("change", function () { loadHistory(1); });
+    loadHistory(1);
+  </script>
+</body>
+</html>

@@ -1,0 +1,625 @@
+﻿<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Listing Snapshots — Vitta-Mantri</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <style>
+    .fund-wrap { max-width: 1280px; margin: 26px auto 70px; padding: 0 22px; position: relative; z-index: 1; }
+    .fund-card { border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; margin-bottom: 16px; background: var(--card); box-shadow: var(--shadow); backdrop-filter: blur(18px); }
+    .fund-card h2 { margin: 0 0 10px; font-size: 20px; letter-spacing: -0.4px; }
+    .sub-title { font-family: Syne, sans-serif; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+    .caption { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .grid { display: grid; gap: 12px; }
+    .cols-2 { grid-template-columns: 1fr 1fr; }
+    .cols-3 { grid-template-columns: 1.2fr 1fr 1fr; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .help { font-size: 11px; color: var(--muted); opacity: .85; }
+    input[type="text"], input[type="number"], select, textarea { background: var(--bg-2); border: 1px solid var(--line); color: var(--ink); padding: 10px 12px; border-radius: 10px; font-size: 14px; font-family: inherit; outline: none; width: 100%; }
+    input:focus, select:focus, textarea:focus { border-color: var(--gold); }
+    textarea { min-height: 84px; resize: vertical; }
+    .check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .check input { width: 16px; height: 16px; accent-color: var(--gold); }
+    .btn { background: linear-gradient(135deg, var(--gold-2), var(--gold)); color: #04120f; border: none; padding: 11px 22px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .btn:hover { filter: brightness(1.06); }
+    .btn:disabled { opacity: .6; cursor: wait; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0 10px; }
+    .metric { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--glass); }
+    .metric .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    .metric .value { font-size: 22px; font-weight: 700; font-family: "IBM Plex Mono", monospace; margin-top: 4px; }
+    .box-info { border: 1px solid var(--line); background: var(--glass); color: var(--ink); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 10px 0; line-height: 1.55; }
+    .box-warn { border: 1px solid var(--watch); background: var(--watch-bg); color: var(--watch); border-radius: 10px; padding: 10px 12px; font-size: 12px; margin: 10px 0; }
+    .box-err { border: 1px solid var(--sell); background: var(--sell-bg); color: var(--sell); border-radius: 10px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+    .box-ok { border: 1px solid var(--buy); background: var(--buy-bg); color: var(--buy); border-radius: 10px; padding: 10px 12px; font-size: 13px; margin: 10px 0; }
+    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
+    .donut-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+    .donut { width: 190px; height: 190px; border-radius: 50%; position: relative; flex: 0 0 auto; }
+    .donut .hole { position: absolute; inset: 34px; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); }
+    .legend { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+    .legend .li { display: flex; align-items: center; gap: 8px; }
+    .legend .dot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+    .legend .pct { color: var(--muted); margin-left: auto; font-family: "IBM Plex Mono", monospace; }
+    .chart-title { font-size: 13px; font-weight: 600; margin: 8px 0 10px; color: var(--ink); }
+    .stack-row { display: grid; grid-template-columns: 170px 1fr 42px; gap: 10px; align-items: center; margin: 6px 0; font-size: 12px; }
+    .stack-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+    .stack-bar { display: flex; height: 16px; border-radius: 5px; overflow: hidden; background: var(--glass); }
+    .stack-bar span { display: block; height: 100%; }
+    .stack-total { font-family: "IBM Plex Mono", monospace; color: var(--muted); text-align: right; }
+    .table-wrap { overflow-x: auto; margin-top: 8px; }
+    table.data { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    table.data th { text-align: left; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; padding: 9px 7px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    table.data td { padding: 7px; border-bottom: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
+    table.data td.wrap { white-space: normal; min-width: 220px; }
+    table.data tbody tr:hover { background: var(--glass); }
+    .verdict-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
+    .verdict-chip.bc { background: var(--buy-bg); color: var(--buy); border: 1px solid var(--buy); }
+    .verdict-chip.wl { background: var(--watch-bg); color: var(--watch); border: 1px solid var(--watch); }
+    .verdict-chip.av { background: var(--sell-bg); color: var(--sell); border: 1px solid var(--sell); }
+    .verdict-chip.ih { background: var(--glass); color: var(--muted); border: 1px solid var(--line); }
+    .verdict-chip.ahf { background: var(--sell-bg); color: var(--sell); border: 1px solid var(--sell); }
+    .num { font-family: "IBM Plex Mono", monospace; }
+    details.exp { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-top: 12px; background: var(--glass); }
+    details.exp summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+    details.exp .exp-body { margin-top: 10px; }
+    .progress-wrap { margin-top: 12px; }
+    .progress { height: 8px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); overflow: hidden; }
+    .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--gold), var(--gold-2)); transition: width .4s ease; }
+    .hidden { display: none !important; }
+    @media (max-width: 900px) {
+      .cols-2, .cols-3, .metrics, .charts { grid-template-columns: 1fr; }
+      .subhead { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="orb orb-a"></div>
+  <div class="orb orb-b"></div>
+  <div class="fund-wrap">
+    <header class="subhead">
+      <a class="brand" href="/">
+        <div class="seal">VM</div>
+        <div>
+          <p class="kicker">वित्त मंत्री · fundamental</p>
+          <h1>Vitta-Mantri</h1>
+        </div>
+      </a>
+      {% include "_nav.html" %}
+    </header>
+
+    <h2 class="page-title">Fundamental Listing</h2>
+    <p class="caption" style="margin:0 0 16px">Screen an entire NSE universe through the same 6-gate fundamental rules. Snapshots are stored date-wise in Supabase and refreshed on the scheduled 09:30 IST and 15:30 IST runs. The promoter gate remains a manual check on screener.in.</p>
+
+    <div class="fund-card">
+      <div class="grid cols-3">
+        <div class="field">
+          <label for="universe">Universe</label>
+          <select id="universe">
+            <option value="NIFTY 500">NIFTY 500</option>
+            <option value="NIFTY 100">NIFTY 100</option>
+            <option value="NIFTY 50">NIFTY 50</option>
+            <option value="Custom tickers">Custom tickers</option>
+          </select>
+          <span class="help">NIFTY constituents are fetched live from NSE archives on every run (never a fixed list). Stored snapshots are loaded from Supabase for index universes.</span>
+        </div>
+        <div class="field">
+          <label for="minPassed">Minimum gates passed</label>
+          <select id="minPassed">
+            <option value="5" selected>5+ of 6 passed (recommended — all automatable gates pass)</option>
+            <option value="6">All 6 of 6 passed (strict — requires promoter gate decided)</option>
+            <option value="4">4+ of 6 passed (include WATCHLIST near-misses)</option>
+          </select>
+        </div>
+        <div class="field" id="snapshotField">
+          <label for="snapshotSelect">Stored snapshot (date · slot · time)</label>
+          <select id="snapshotSelect"></select>
+          <span class="help">Snapshots are saved at 09:30 IST (morning) and 15:30 IST (evening).</span>
+        </div>
+      </div>
+
+      <details class="exp" id="runExpander" open>
+        <summary>Run live screening now (manual refresh)</summary>
+        <div class="exp-body">
+          <div class="grid cols-2">
+            <div class="field">
+              <label for="customTickers">Custom tickers (used only when Universe = Custom tickers)</label>
+              <textarea id="customTickers" placeholder="RELIANCE, TCS, INFY, HDFCBANK"></textarea>
+              <span class="help">Comma, space, or newline separated NSE/BSE ticker symbols.</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:12px">
+              <div class="field">
+                <label for="workers">Parallel fetch workers: <span id="workersVal" class="num">8</span></label>
+                <input id="workers" type="range" min="2" max="16" value="8" style="padding:0" />
+                <span class="help">Higher is faster but may hit yfinance rate limits.</span>
+              </div>
+              <label class="check" id="llmReconfirmLabel">
+                <input id="useLlm" type="checkbox" {% if not providers %}disabled{% endif %} {% if providers %}checked{% endif %} />
+                Reconfirm qualifying verdicts via LLM
+              </label>
+              <span class="help">{{ 'Available: ' + providers|join(' -> ') if providers else 'No LLM provider configured.' }}</span>
+            </div>
+          </div>
+          <div style="margin-top:14px">
+            <button id="runBtn" class="btn" type="button">Run live listing</button>
+            <div id="progressWrap" class="progress-wrap hidden">
+              <div class="progress"><div id="progBar" class="progress-bar"></div></div>
+              <div id="progText" class="caption"></div>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div id="noticeArea"></div>
+    <div id="listingArea"></div>
+  </div>
+  <script>
+    var VCLASS = {
+      "BUY_CANDIDATE": "bc", "BUY_CANDIDATE_WATCH_PRICE": "bc", "WATCHLIST": "wl",
+      "AVOID": "av", "AVOID_HARD_FAIL": "ahf", "INSUFFICIENT_DATA": "ih", "UNKNOWN": "ih"
+    };
+    var REC_COLORS = {
+      "BUY_CANDIDATE": "#2e7d32", "BUY_CANDIDATE_WATCH_PRICE": "#2e7d32", "WATCHLIST": "#f39c12",
+      "AVOID": "#d32f2f", "AVOID_HARD_FAIL": "#7f1d1d", "INSUFFICIENT_DATA": "#90a4ae", "UNKNOWN": "#90a4ae"
+    };
+    var SECTOR_PALETTE = ["#2e7d32", "#1f8a9c", "#f39c12", "#8e6bd8", "#d32f2f", "#3b82f6", "#b5838d", "#6a994e", "#e07a5f", "#577590", "#9d4edd", "#f2cc8f"];
+    var DISPLAY_COLUMNS = [
+      "Ticker", "Company", "Sector", "Industry", "Price", "Passed", "Decided", "Verdict",
+      "LLM verdict", "LLM agrees", "LLM reason", "Real earnings", "Growth", "ROE gate",
+      "Valuation", "Balance sheet", "Promoters", "P/E", "Peer avg P/E", "Peers used",
+      "ROE %", "D/E %", "3Y profit CAGR %", "OCF/NP", "Reasons"
+    ];
+    var THRESHOLDS = {
+      "5": "5+ of 6 passed (recommended — all automatable gates pass)",
+      "6": "All 6 of 6 passed (strict — requires promoter gate decided)",
+      "4": "4+ of 6 passed (include WATCHLIST near-misses)"
+    };
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, function (ch) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+      });
+    }
+    function isNum(v) { return v !== null && v !== undefined && v !== "" && !isNaN(Number(v)); }
+    function num(v, d) { return isNum(v) ? Number(v).toFixed(d) : "—"; }
+    function verdictChip(v) {
+      if (!v) return "";
+      return '<span class="verdict-chip ' + (VCLASS[v] || "ih") + '">' + esc(String(v).replace(/_/g, " ")) + '</span>';
+    }
+
+    var currentRows = [];
+    var currentMeta = null;
+    var pollTimer = null;
+    var liveRunResult = null;
+
+    function setNotice(kind, html) {
+      $("noticeArea").innerHTML = html ? '<div class="' + kind + '">' + html + '</div>' : "";
+    }
+
+    function decorateRows(rows) {
+      return rows.map(function (row) {
+        var r = Object.assign({}, row);
+        var llm = row["LLM verdict"] || "";
+        r["Recommendation"] = llm || row.Verdict || "UNKNOWN";
+        r["LLM agrees"] = llm ? (llm === row.Verdict ? "Yes" : "No") : "—";
+        return r;
+      });
+    }
+
+    function countBy(rows, keyFn) {
+      var map = {};
+      rows.forEach(function (row) {
+        var k = keyFn(row) || "Unknown";
+        map[k] = (map[k] || 0) + 1;
+      });
+      return map;
+    }
+
+    function donutHtml(counts, colorFn, title) {
+      var entries = Object.keys(counts).map(function (k) { return [k, counts[k]]; });
+      entries.sort(function (a, b) { return b[1] - a[1]; });
+      var total = entries.reduce(function (a, b) { return a + b[1]; }, 0) || 1;
+      var stops = [], acc = 0;
+      entries.forEach(function (e) {
+        var pct = e[1] / total * 100;
+        stops.push(colorFn(e[0]) + " " + acc.toFixed(2) + "% " + (acc + pct).toFixed(2) + "%");
+        acc += pct;
+      });
+      var legend = entries.map(function (e) {
+        return '<div class="li"><span class="dot" style="background:' + colorFn(e[0]) + '"></span>' +
+          esc(String(e[0]).replace(/_/g, " ")) + ' <span class="pct">' + e[1] + ' · ' + (e[1] / total * 100).toFixed(1) + '%</span></div>';
+      }).join("");
+      return '<div>' +
+        '<div class="chart-title">' + esc(title) + '</div>' +
+        '<div class="donut-wrap">' +
+          '<div class="donut" style="background:conic-gradient(' + stops.join(",") + ')"><div class="hole"></div></div>' +
+          '<div class="legend">' + legend + '</div>' +
+        '</div></div>';
+    }
+
+    function sectorCounts(rows) {
+      var map = {};
+      rows.forEach(function (row) {
+        var s = (row["Sector"] || row["Industry"] || "Unknown");
+        map[s] = (map[s] || 0) + 1;
+      });
+      return map;
+    }
+
+    function topSectorCounts(rows) {
+      var map = sectorCounts(rows);
+      var entries = Object.keys(map).map(function (k) { return [k, map[k]]; });
+      entries.sort(function (a, b) { return b[1] - a[1]; });
+      var top = entries.slice(0, 8), rest = entries.slice(8).reduce(function (a, b) { return a + b[1]; }, 0);
+      var out = {};
+      top.forEach(function (e) { out[e[0]] = e[1]; });
+      if (rest) out["Other"] = rest;
+      return out;
+    }
+
+    function sectorColor(name) {
+      var keys = Object.keys(sectorCounts(currentRows));
+      var idx = keys.indexOf(name);
+      return SECTOR_PALETTE[(idx < 0 ? 0 : idx) % SECTOR_PALETTE.length];
+    }
+
+    function stackedHtml(rows) {
+      var bySector = {};
+      rows.forEach(function (row) {
+        var s = (row["Sector"] || row["Industry"] || "Unknown");
+        var rec = row["Recommendation"] || "UNKNOWN";
+        if (!bySector[s]) bySector[s] = {};
+        bySector[s][rec] = (bySector[s][rec] || 0) + 1;
+      });
+      var names = Object.keys(bySector);
+      var totals = {};
+      names.forEach(function (n) { totals[n] = Object.keys(bySector[n]).reduce(function (a, k) { return a + bySector[n][k]; }, 0); });
+      names.sort(function (a, b) { return totals[b] - totals[a]; });
+      var max = names.length ? totals[names[0]] : 1;
+      var html = '<div class="chart-title">Sector-wise recommendations</div>';
+      names.forEach(function (n) {
+        var parts = Object.keys(bySector[n]).sort().map(function (rec) {
+          var w = bySector[n][rec] / totals[n] * 100;
+          return '<span title="' + esc(rec + ": " + bySector[n][rec]) + '" style="width:' + w + '%;background:' + (REC_COLORS[rec] || "#90a4ae") + '"></span>';
+        }).join("");
+        html += '<div class="stack-row">' +
+          '<div class="stack-label" title="' + esc(n) + '">' + esc(n) + '</div>' +
+          '<div class="stack-bar" style="width:' + (totals[n] / max * 100).toFixed(1) + '%">' + parts + '</div>' +
+          '<div class="stack-total">' + totals[n] + '</div>' +
+          '</div>';
+      });
+      return html;
+    }
+
+    function cell(row, col) {
+      var v = row[col];
+      if (col === "Verdict" || col === "LLM verdict") return verdictChip(v);
+      if (col === "LLM agrees") return esc(v || "—");
+      if (col === "Ticker") return "<b>" + esc(v) + "</b>";
+      if (col === "Price" || col === "P/E" || col === "Peer avg P/E") return num(v, 2);
+      if (col === "ROE %" || col === "D/E %" || col === "3Y profit CAGR %" || col === "OCF/NP") return num(v, 2);
+      return esc(v == null || v === "" ? "—" : v);
+    }
+
+    function tableHtml(rows) {
+      var numericCols = ["Price", "Passed", "Decided", "P/E", "Peer avg P/E", "Peers used", "ROE %", "D/E %", "3Y profit CAGR %", "OCF/NP"];
+      var wrapCols = ["LLM reason", "Reasons", "Company"];
+      var head = DISPLAY_COLUMNS.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("");
+      var body = rows.map(function (row) {
+        var tds = DISPLAY_COLUMNS.map(function (c) {
+          var cls = "";
+          if (numericCols.indexOf(c) >= 0) cls = ' class="num"';
+          else if (wrapCols.indexOf(c) >= 0) cls = ' class="wrap"';
+          return "<td" + cls + ">" + cell(row, c) + "</td>";
+        }).join("");
+        return "<tr>" + tds + "</tr>";
+      }).join("");
+      return '<div class="table-wrap"><table class="data"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+    }
+
+    function csvFor(rows) {
+      var cols = DISPLAY_COLUMNS.filter(function (c) { return c !== "LLM agrees"; });
+      var lines = [cols.map(function (c) { return '"' + c.replace(/"/g, '""') + '"'; }).join(",")];
+      rows.forEach(function (row) {
+        lines.push(cols.map(function (c) {
+          var v = row[c] == null ? "" : String(row[c]);
+          return '"' + v.replace(/"/g, '""') + '"';
+        }).join(","));
+      });
+      return lines.join("\n");
+    }
+    function renderListing(rows, meta, minPassed, errors) {
+      rows = decorateRows(rows);
+      currentRows = rows;
+      currentMeta = meta;
+      var qualified = rows.filter(function (r) { return Number(r.Passed || 0) >= minPassed; });
+      var llmConfirmed = rows.filter(function (r) { return (r["LLM verdict"] || "").trim(); }).length;
+      var thresholdLabel = THRESHOLDS[String(minPassed)] || (minPassed + "+ of 6 passed");
+      var snapshotLabel = meta.snapshot_label || (meta.snapshot_date ? meta.snapshot_date + " · " + meta.slot : "Live");
+
+      var html = '';
+      html += '<div class="metrics">' +
+        '<div class="metric"><div class="label">Snapshot</div><div class="value" style="font-size:15px">' + esc(snapshotLabel) + '</div></div>' +
+        '<div class="metric"><div class="label">Screened</div><div class="value">' + rows.length + '</div></div>' +
+        '<div class="metric"><div class="label">Passed &gt;= ' + minPassed + '</div><div class="value">' + qualified.length + '</div></div>' +
+        '<div class="metric"><div class="label">LLM reconfirmed</div><div class="value">' + llmConfirmed + '</div></div>' +
+        '</div>';
+
+      var capParts = [];
+      if (meta.snapshot_time) capParts.push("Snapshot time " + esc(meta.snapshot_time) + " IST");
+      if (meta.run_at) capParts.push("Run at " + esc(String(meta.run_at).replace("T", " ").slice(0, 19)) + " UTC");
+      capParts.push(esc(thresholdLabel));
+      html += '<div class="caption">' + capParts.join(" · ") + '</div>';
+
+      html += '<div class="box-info">Promoter holding/pledge is manual in batch mode, so a 5/6 stock has passed every automatable gate. Verify promoter data before acting. Peer valuation uses the average P/E of the same yfinance industry group inside the selected universe.</div>';
+
+      if (errors && errors.length) html += '<div class="caption">Fetch errors in this run: ' + errors.length + '</div>';
+
+      html += '<div class="chart-title" style="margin-top:16px;font-size:15px">Distribution</div>';
+      if (!qualified.length) {
+        html += '<div class="box-warn">No stocks in this snapshot met the selected gate threshold. Try a lower threshold or a larger universe.</div>';
+      } else {
+        var recCounts = countBy(qualified, function (r) { return r["Recommendation"]; });
+        var secCounts = topSectorCounts(qualified);
+        html += '<div class="charts">' +
+          donutHtml(recCounts, function (k) { return REC_COLORS[k] || "#90a4ae"; }, "Recommendation distribution (LLM-reconfirmed where available)") +
+          donutHtml(secCounts, function (k) { return k === "Other" ? "#64748b" : sectorColor(k); }, "Sector distribution (qualifying stocks)") +
+          '</div>' + stackedHtml(qualified);
+      }
+
+      html += '<div class="chart-title" style="margin-top:18px;font-size:15px">Qualifying stocks (' + qualified.length + ')</div>';
+      if (qualified.length) {
+        html += '<div style="margin-bottom:8px"><button type="button" class="btn" id="csvBtn" style="padding:8px 16px;font-size:12px">Download qualifying list as CSV</button></div>';
+        html += tableHtml(qualified);
+      } else {
+        html += '<div class="caption">No qualifying stocks at this threshold.</div>';
+      }
+
+      var allErrs = (errors && errors.length) ? '<div style="margin-top:10px"><b>Fetch errors</b>' + '<div class="table-wrap"><table class="data"><thead><tr><th>Ticker</th><th>Error</th></tr></thead><tbody>' +
+        errors.map(function (e) { return '<tr><td>' + esc(e.Ticker || e.ticker || "") + '</td><td class="wrap">' + esc(e.Error || e.error || "") + '</td></tr>'; }).join("") +
+        '</tbody></table></div></div>' : "";
+      html += '<details class="exp"><summary>All screened stocks and fetch errors (' + rows.length + ' screened, ' + (errors ? errors.length : 0) + ' errors)</summary>' +
+        '<div class="exp-body">' + tableHtml(rows) + allErrs + '</div></details>';
+
+      $("listingArea").innerHTML = html;
+
+      var csvBtn = $("csvBtn");
+      if (csvBtn) {
+        csvBtn.addEventListener("click", function () {
+          var blob = new Blob([csvFor(qualified)], { type: "text/csv;charset=utf-8" });
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = "fundamental_listing_" + String(meta.universe || "universe").replace(/\s+/g, "_") + "_" + (meta.snapshot_date || "live") + ".csv";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(a.href);
+        });
+      }
+    }
+
+    async function loadSnapshots(universe, preferKey) {
+      $("listingArea").innerHTML = '<div class="caption">loading…</div>';
+      try {
+        var r = await fetch("/api/fundamental/listing/snapshots?universe=" + encodeURIComponent(universe));
+        var d = await r.json();
+        var snaps = d.snapshots || [];
+        var sel = $("snapshotSelect");
+        sel.innerHTML = "";
+        if (!snaps.length) {
+          $("snapshotField").classList.add("hidden");
+          setNotice("box-info", "No stored snapshot yet for " + esc(universe) + ". Start <code>python -m engine.fundamental.scheduler</code> (runs at 09:30 and 15:30 IST), run the listing job, or use the manual live run above.");
+          $("listingArea").innerHTML = "";
+          return;
+        }
+        snaps.forEach(function (s, i) {
+          var opt = document.createElement("option");
+          opt.value = i;
+          opt.textContent = s.snapshot_date + " · " + s.slot + " · " + (s.snapshot_time || "--:--:--") + " IST · " + s.row_count + " stocks";
+          sel.appendChild(opt);
+        });
+        $("snapshotField").classList.remove("hidden");
+        var pick = 0;
+        if (preferKey) {
+          for (var i = 0; i < snaps.length; i++) {
+            if (snaps[i].snapshot_date + "|" + snaps[i].slot === preferKey) { pick = i; break; }
+          }
+        }
+        sel.value = String(pick);
+        await loadSnapshot(universe, snaps[pick]);
+      } catch (exc) {
+        setNotice("box-err", "Could not load stored snapshots: " + esc(exc.message));
+      }
+    }
+
+    async function loadSnapshot(universe, meta) {
+      setNotice("");
+      $("listingArea").innerHTML = '<div class="caption">loading snapshot…</div>';
+      try {
+        var r = await fetch("/api/fundamental/listing?universe=" + encodeURIComponent(universe) + "&date=" + encodeURIComponent(meta.snapshot_date) + "&slot=" + encodeURIComponent(meta.slot));
+        var d = await r.json();
+        if (!r.ok || d.error) { setNotice("box-err", esc(d.error || "Could not load listing snapshot.")); return; }
+        if (!d || !d.rows) { setNotice("box-info", "This snapshot is empty."); $("listingArea").innerHTML = ""; return; }
+        renderListing(d.rows, {
+          universe: universe,
+          snapshot_date: d.snapshot_date,
+          slot: d.slot,
+          snapshot_time: d.snapshot_time,
+          run_at: d.run_at,
+          snapshot_label: d.snapshot_date + " · " + d.slot
+        }, parseInt($("minPassed").value, 10), []);
+      } catch (exc) {
+        setNotice("box-err", "Could not load listing snapshot: " + esc(exc.message));
+      }
+    }
+
+    async function reload() {
+      var universe = $("universe").value;
+      clearTimeout(pollTimer);
+      pollTimer = null;
+      setNotice("");
+      if (universe === "Custom tickers") {
+        $("snapshotField").classList.add("hidden");
+        if (liveRunResult && liveRunResult.result && liveRunResult.result.universe === "Custom tickers") {
+          renderListing(liveRunResult.rows, {
+            universe: "Custom tickers", snapshot_label: "Live · Custom tickers",
+            snapshot_time: liveRunResult.result.snapshot_time || "", run_at: ""
+          }, parseInt($("minPassed").value, 10), liveRunResult.errors || []);
+        } else {
+          $("listingArea").innerHTML = "";
+          setNotice("box-info", "Enter tickers under <b>Run live screening now</b> above and press <b>Run live listing</b>.");
+        }
+        return;
+      }
+      await loadSnapshots(universe, null);
+    }
+    function renderProgress(s) {
+      var wrap = $("progressWrap");
+      if (!s || (!s.running && !s.started_at)) { wrap.classList.add("hidden"); return; }
+      wrap.classList.remove("hidden");
+      var p = s.progress || {};
+      var total = p.total || 0, done = p.done || 0;
+      var pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+      $("progBar").style.width = pct + "%";
+      if (s.running) {
+        $("progText").textContent = total
+          ? "Screening " + s.universe + "… " + done + " / " + total + " (" + pct + "%) · last: " + (p.symbol || "")
+          : "Starting — fetching " + s.universe + " constituents…";
+      } else {
+        $("progText").textContent = s.error ? "Run failed." : "Run finished.";
+      }
+    }
+
+    function setRunning(running) {
+      var btn = $("runBtn");
+      btn.disabled = running;
+      btn.textContent = running ? "Running…" : "Run live listing";
+    }
+
+    function stopPolling() { if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; } }
+
+    async function finishRun(s) {
+      stopPolling();
+      setRunning(false);
+      if (s.error) { setNotice("box-err", "Listing run failed: " + esc(s.error)); return; }
+      var res = s.result;
+      if (!res) return;
+      var msg = "<b>" + res.row_count + "</b> stocks screened · " + esc(res.qualifying) + " passed &gt;= " + esc(s.min_passed) + " · " + esc(res.llm_reconfirmed || 0) + " LLM-reconfirmed";
+      if (res.snapshot_date) msg += " · saved " + esc(res.snapshot_date) + " · " + esc(res.slot) + " · " + esc(res.snapshot_time || "") + " IST";
+      if (res.errors && res.errors.length) msg += " · " + res.errors.length + " fetch errors";
+      setNotice("box-ok", msg);
+
+      var rr = await fetch("/api/fundamental/listing/result");
+      var live = await rr.json();
+      liveRunResult = live;
+
+      if (res.universe === "Custom tickers") {
+        if ($("universe").value === "Custom tickers") {
+          renderListing(live.rows || [], {
+            universe: "Custom tickers", snapshot_label: "Live · Custom tickers",
+            snapshot_time: res.snapshot_time || "", run_at: ""
+          }, parseInt($("minPassed").value, 10), live.errors || []);
+        }
+      } else {
+        if ($("universe").value === res.universe) {
+          await loadSnapshots(res.universe, res.snapshot_date + "|" + res.slot);
+        }
+      }
+    }
+
+    async function pollStatus() {
+      try {
+        var r = await fetch("/api/fundamental/listing/status");
+        var s = await r.json();
+        renderProgress(s);
+        if (s.running) {
+          setRunning(true);
+          pollTimer = setTimeout(pollStatus, 1500);
+          return;
+        }
+        if ((s.result || s.error) && $("runBtn").disabled) {
+          await finishRun(s);
+        } else {
+          setRunning(false);
+        }
+      } catch (exc) {
+        pollTimer = setTimeout(pollStatus, 3000);
+      }
+    }
+
+    $("runBtn").addEventListener("click", async function () {
+      var universe = $("universe").value;
+      var payload = {
+        universe: universe,
+        min_passed: parseInt($("minPassed").value, 10) || 5,
+        workers: parseInt($("workers").value, 10) || 8,
+        use_llm: $("useLlm").checked
+      };
+      if (universe === "Custom tickers") {
+        var raw = $("customTickers").value.trim();
+        if (!raw) { setNotice("box-err", "Enter at least one ticker for the custom universe."); return; }
+        payload.custom_tickers = raw.split(/[\s,;]+/).filter(Boolean);
+      }
+      setNotice("");
+      liveRunResult = null;
+      setRunning(true);
+      $("progressWrap").classList.remove("hidden");
+      $("progBar").style.width = "0%";
+      $("progText").textContent = "Starting listing job…";
+      try {
+        var r = await fetch("/api/fundamental/listing/run-async", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        var d = await r.json();
+        if (r.status === 409) {
+          setNotice("box-warn", "A listing run is already in progress — showing its progress.");
+        } else if (d.error) {
+          setNotice("box-err", esc(d.error));
+          setRunning(false);
+          return;
+        }
+        renderProgress(d);
+        pollStatus();
+      } catch (exc) {
+        setRunning(false);
+        setNotice("box-err", "Listing run failed: " + esc(exc.message));
+      }
+    });
+
+    $("universe").addEventListener("change", function () {
+      if (pollTimer) return;
+      reload();
+    });
+    $("snapshotSelect").addEventListener("change", function () {
+      var universe = $("universe").value;
+      fetch("/api/fundamental/listing/snapshots?universe=" + encodeURIComponent(universe))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var s = (d.snapshots || [])[parseInt($("snapshotSelect").value, 10)];
+          if (s) loadSnapshot(universe, s);
+        });
+    });
+    $("minPassed").addEventListener("change", function () {
+      if (currentRows.length) {
+        renderListing(currentRows, currentMeta, parseInt($("minPassed").value, 10), []);
+      }
+    });
+    $("workers").addEventListener("input", function () { $("workersVal").textContent = $("workers").value; });
+
+    async function boot() {
+      await reload();
+      try {
+        var s = await (await fetch("/api/fundamental/listing/status")).json();
+        if (s.running) { setRunning(true); renderProgress(s); pollStatus(); }
+      } catch (e) { /* ignore */ }
+    }
+    boot();
+  </script>
+</body>
+</html>

@@ -1,7 +1,8 @@
 import re
 from collections import defaultdict
 
-from .universe import BEARISH_WORDS, BULLISH_WORDS, COMPANIES, SKIP_TITLES, THEMES
+from .universe import BEARISH_WORDS, BULLISH_WORDS, SKIP_TITLES, THEMES
+from .seed import all_companies
 
 
 def _norm(text):
@@ -17,7 +18,8 @@ def _named_companies(text):
     blob = _norm(text)
     hits = []
     seen = set()
-    for key, meta in sorted(COMPANIES.items(), key=lambda kv: len(kv[0]), reverse=True):
+    # Use the live seed (complete universe) + curated overrides.
+    for key, meta in sorted(all_companies().items(), key=lambda kv: len(kv[0]), reverse=True):
         if re.search(rf"(?<![a-z0-9]){re.escape(key)}(?![a-z0-9])", blob):
             if meta["ticker"] in seen:
                 continue

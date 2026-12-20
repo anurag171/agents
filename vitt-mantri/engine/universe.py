@@ -512,3 +512,6 @@ SKIP_TITLES = (
     "horoscope", "zodiac", "wishes", "calculator", "subscribe", "newsletter",
     "sign in", "cookie", "privacy", "epaper", "watchlist",
 )
+
+# Offline seed ticker set (used only when live resolution is unavailable).
+KNOWN = sorted({m["ticker"] for m in COMPANIES.values()})

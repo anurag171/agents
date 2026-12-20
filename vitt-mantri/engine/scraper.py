@@ -398,6 +398,30 @@ def _nse_api(session):
     return items
 
 
+_EVENT_STOP = {
+    "the", "for", "and", "with", "from", "that", "this", "after", "over", "into",
+    "says", "said", "new", "its", "are", "was", "were", "has", "have", "will",
+    "may", "not", "but", "all", "out", "amid", "live", "updates", "update",
+}
+
+
+def _event_key(title):
+    """Token set for cross-source event dedup (syndicated rewrites share most tokens)."""
+    text = re.sub(r"[^a-z0-9 ]", " ", (title or "").lower())
+    return frozenset(w for w in text.split() if len(w) > 2 and w not in _EVENT_STOP)
+
+
+def _is_repeat(event, kept_events, threshold=0.55):
+    for other, _src in kept_events:
+        if not event or not other:
+            continue
+        inter = len(event & other)
+        union = len(event | other)
+        if union and inter / union >= threshold:
+            return True
+    return False
+
+
 GOOGLE_NEWS = {
     "Moneycontrol": "https://news.google.com/rss/search?q=site:moneycontrol.com+(markets+OR+stocks+OR+nse)&hl=en-IN&gl=IN&ceid=IN:en",
     "Reuters": "https://news.google.com/rss/search?q=site:reuters.com+(markets+OR+stocks)&hl=en-US&gl=US&ceid=US:en",
@@ -443,7 +467,11 @@ def scrape_all():
                 errors.append(f"{spec['name']} gnews: {exc}")
         coverage.append({"source": spec["name"], "region": spec["region"], "raw": got})
 
+    # Dedup pass 1: exact same source+title (feed + html page double-capture).
     seen = set()
+    # Dedup pass 2: cross-source — one underlying event survives once, so the
+    # same wire story syndicated to 5 sites no longer counts 5x on the board.
+    kept_events = []
     unique = []
     per = {}
     bag.sort(key=lambda x: x.get("published_at") or x["fetched_at"], reverse=True)
@@ -454,7 +482,12 @@ def scrape_all():
         src = item["source"]
         if per.get(src, 0) >= PER_SOURCE_CAP:
             continue
+        event = _event_key(item["title"])
+        if _is_repeat(event, kept_events):
+            seen.add(key)  # swallow the duplicate silently
+            continue
         seen.add(key)
+        kept_events.append((event, src))
         per[src] = per.get(src, 0) + 1
         unique.append(item)
 
