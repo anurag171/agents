@@ -36,14 +36,6 @@
       "dest": "/app.py"
     }
   ],
-  "functions": {
-    "api/ingest_trend.py": {
-      "maxDuration": 60
-    },
-    "api/run_listing.py": {
-      "maxDuration": 60
-    }
-  },
   "crons": [
     {
       "path": "/api/listing/cron",
