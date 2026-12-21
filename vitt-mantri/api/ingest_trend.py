@@ -1,4 +1,4 @@
-﻿"""Vercel serverless function: one-off trend ingestion (for Vercel Cron).
+"""Vercel serverless function: one-off trend ingestion (for Vercel Cron).
 
 Vercel Cron hits this endpoint on a schedule; it runs ingest_all() once and
 returns a JSON summary. Set TREND_CRON_SECRET in .env / Vercel env vars to
@@ -34,16 +34,50 @@ def _response(payload: dict, status: int = 200) -> dict:
     }
 
 
+def _header(headers, name):
+    """Read a header from a dict-like, case-insensitively, without assuming type."""
+    if not headers:
+        return None
+    try:
+        value = headers.get(name)
+    except Exception:
+        value = None
+    if value is not None:
+        return value
+    try:
+        for key, val in headers.items():
+            if str(key).lower() == name.lower():
+                return val
+    except Exception:
+        return None
+    return None
+
+
+def _authorized(request, expected: str) -> bool:
+    """Accept our own X-Cron-Secret, or the bearer token Vercel Cron sends.
+
+    Vercel Cron calls the path with `Authorization: Bearer $CRON_SECRET`
+    automatically and does not send a custom header, so checking only
+    X-Cron-Secret makes every scheduled run 401.
+    """
+    if not expected:
+        return True
+    headers = getattr(request, "headers", {}) or {}
+    if _header(headers, "x-cron-secret") == expected:
+        return True
+    auth = str(_header(headers, "authorization") or "").strip()
+    return auth.lower() == f"bearer {expected}".lower()
+
+
 def handler(request) -> dict:
     """Vercel Python serverless function entry point."""
     # Basic secret protection
-    expected_secret = os.environ.get("TREND_CRON_SECRET", "")
-    provided_secret = None
-    headers = getattr(request, "headers", {}) or {}
-    if isinstance(headers, dict):
-        provided_secret = headers.get("x-cron-secret") or headers.get("X-Cron-Secret")
-
-    if expected_secret and provided_secret != expected_secret:
+    expected_secret = (
+        os.environ.get("TREND_CRON_SECRET")
+        or os.environ.get("CRON_SECRET")
+        or ""
+    )
+    if not _authorized(request, expected_secret):
         return _response({"error": "unauthorized"}, 401)
 
     settings = get_settings()

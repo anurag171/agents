@@ -1,18 +1,61 @@
-﻿{
-  "version": 2,
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "builds": [
-    { "src": "app.py", "use": "@vercel/python" },
-    { "src": "api/ingest_trend.py", "use": "@vercel/python" },
-    { "src": "api/run_listing.py", "use": "@vercel/python" }
+    {
+      "src": "app.py",
+      "use": "@vercel/python"
+    },
+    {
+      "src": "api/ingest_trend.py",
+      "use": "@vercel/python"
+    },
+    {
+      "src": "api/run_listing.py",
+      "use": "@vercel/python"
+    }
   ],
   "routes": [
-    { "src": "/api/trend/cron", "dest": "/api/ingest_trend.py", "methods": ["POST", "GET"] },
-    { "src": "/api/listing/cron", "dest": "/api/run_listing.py", "methods": ["POST", "GET"] },
-    { "src": "/(.*)", "dest": "/app.py" }
+    {
+      "src": "/api/trend/cron",
+      "dest": "/api/ingest_trend.py",
+      "methods": [
+        "POST",
+        "GET"
+      ]
+    },
+    {
+      "src": "/api/listing/cron",
+      "dest": "/api/run_listing.py",
+      "methods": [
+        "POST",
+        "GET"
+      ]
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/app.py"
+    }
   ],
+  "functions": {
+    "api/ingest_trend.py": {
+      "maxDuration": 60
+    },
+    "api/run_listing.py": {
+      "maxDuration": 60
+    }
+  },
   "crons": [
-    { "path": "/api/listing/cron", "schedule": "30 9 * * *" },
-    { "path": "/api/listing/cron", "schedule": "30 15 * * *" },
-    { "path": "/api/trend/cron", "schedule": "30 18 * * *" }
+    {
+      "path": "/api/listing/cron",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/listing/cron",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/trend/cron",
+      "schedule": "0 13 * * *"
+    }
   ]
 }
