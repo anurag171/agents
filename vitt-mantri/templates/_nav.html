@@ -2,4 +2,5 @@
   <a href="/" class="{{ 'active' if request.path == '/' else '' }}">News Decoder</a>
   <a href="/fundamental/screen" class="{{ 'active' if request.path.startswith('/fundamental/screen') else '' }}">Screener</a>
   <a href="/fundamental/listing" class="{{ 'active' if request.path.startswith('/fundamental/listing') else '' }}">Listing</a>
+  <a href="/trend/compare" class="{{ 'active' if request.path.startswith('/trend/compare') else '' }}">Trend Compare</a>
 </nav>

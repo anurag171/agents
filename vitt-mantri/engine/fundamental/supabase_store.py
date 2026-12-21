@@ -302,6 +302,26 @@ def ensure_schema() -> dict:
 
 # ------------------------------------------------------------------ trend snapshots
 
+def latest_row_per_ticker(rows: list[dict]) -> list[dict]:
+    """Collapse a multi-date history feed to the newest row per ticker.
+
+    trend_snapshots is keyed by (snapshot_date, ticker): exactly one row per
+    ticker per snapshot. The ingestion pipeline returns the full OHLC history
+    (one row per trade date), so without this collapse every insert collides on
+    the primary key and the whole snapshot is lost.
+    """
+    latest: dict[str, dict] = {}
+    for r in rows:
+        ticker = str(r.get("ticker") or "").strip()
+        if not ticker:
+            continue
+        trade_date = str(r.get("trade_date") or "")
+        current = latest.get(ticker)
+        if current is None or trade_date >= str(current.get("trade_date") or ""):
+            latest[ticker] = r
+    return list(latest.values())
+
+
 def save_trend_snapshot(
     rows: list[dict],
     snapshot_date: str | None = None,
@@ -318,7 +338,7 @@ def save_trend_snapshot(
     snapshot_time = _time_from_ts(run_at) or now_ist.strftime("%H:%M:%S")
 
     docs = []
-    for r in rows:
+    for r in latest_row_per_ticker(rows):
         docs.append({
             "snapshot_date": snapshot_date,
             "snapshot_time": snapshot_time,
@@ -393,7 +413,20 @@ def save_trend_snapshot(
                 ))
             if values:
                 cur.executemany(
-                    f"insert into public.trend_snapshots ({', '.join(cols)}) values ({placeholders})",
+                    f"""
+                    insert into public.trend_snapshots ({', '.join(cols)})
+                    values ({placeholders})
+                    on conflict (snapshot_date, ticker) do update set
+                        snapshot_time = excluded.snapshot_time,
+                        trade_date    = excluded.trade_date,
+                        close         = excluded.close,
+                        dma_20        = excluded.dma_20,
+                        dma_50        = excluded.dma_50,
+                        rsi_14        = excluded.rsi_14,
+                        regime        = excluded.regime,
+                        signal        = excluded.signal,
+                        run_at        = excluded.run_at
+                    """,
                     values,
                 )
         conn.commit()
@@ -404,6 +437,118 @@ def save_trend_snapshot(
         "row_count": len(docs),
     }
 
+
+
+def save_trend_snapshot_history(
+    rows: list[dict],
+    days: int = 30,
+    run_at: str | None = None,
+) -> dict:
+    """Seed one snapshot per trade date from a full-history ingest.
+
+    The daily job only ever writes the current session, so a fresh install has
+    a single date and nothing to compare. This writes the trailing ``days``
+    trade dates as their own snapshots (snapshot_date == trade_date), which is
+    the honest mapping: each row is that session's close/regime as computed
+    from the same indicator pipeline.
+
+    Postgres path is one DELETE + one executemany, not per-date round trips:
+    30 separate save_trend_snapshot() calls against the remote pooler took
+    minutes and timed out the UI's polling loop.
+    """
+    if not is_configured():
+        raise RuntimeError(
+            "Supabase is not configured. Set SUPABASE_URL + SUPABASE_SERVICE_KEY "
+            "or SUPABASE_DB_URL/SUPABASE_DB_PASSWORD."
+        )
+    days = max(1, int(days))
+    now_ist = datetime.now(IST)
+    run_at = run_at or now_ist.astimezone(timezone.utc).isoformat()
+    snapshot_time = _time_from_ts(run_at) or now_ist.strftime("%H:%M:%S")
+
+    by_date: dict[str, dict[str, dict]] = {}
+    for r in rows:
+        ticker = str(r.get("ticker") or "").strip()
+        trade_date = str(r.get("trade_date") or "").strip()
+        if not ticker or not trade_date:
+            continue
+        by_date.setdefault(trade_date, {})[ticker] = r
+
+    trade_dates = sorted(by_date)[-days:]
+    if not trade_dates:
+        return {"snapshot_dates": [], "date_count": 0, "row_count": 0, "failures": []}
+
+    if has_rest_config():
+        saved: list[str] = []
+        failures: list[str] = []
+        for trade_date in trade_dates:
+            try:
+                save_trend_snapshot(
+                    list(by_date[trade_date].values()),
+                    snapshot_date=trade_date,
+                    run_at=run_at,
+                )
+                saved.append(trade_date)
+            except Exception as exc:  # keep going; one bad date must not kill the seed
+                failures.append(f"{trade_date}: {exc}")
+        return {
+            "snapshot_dates": saved,
+            "date_count": len(saved),
+            "row_count": sum(len(by_date[d]) for d in saved),
+            "failures": failures,
+        }
+
+    values = []
+    for trade_date in trade_dates:
+        for r in by_date[trade_date].values():
+            values.append((
+                trade_date,
+                snapshot_time,
+                r.get("ticker", ""),
+                trade_date,
+                r.get("close"),
+                r.get("dma_20"),
+                r.get("dma_50"),
+                r.get("rsi_14"),
+                r.get("regime", ""),
+                r.get("signal", ""),
+                run_at,
+            ))
+
+    with _db_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "delete from public.trend_snapshots where snapshot_date = any(%s)",
+                (trade_dates,),
+            )
+            cur.executemany(
+                """
+                insert into public.trend_snapshots (
+                    snapshot_date, snapshot_time, ticker, trade_date, close,
+                    dma_20, dma_50, rsi_14, regime, signal, run_at
+                )
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                on conflict (snapshot_date, ticker) do update set
+                    snapshot_time = excluded.snapshot_time,
+                    trade_date    = excluded.trade_date,
+                    close         = excluded.close,
+                    dma_20        = excluded.dma_20,
+                    dma_50        = excluded.dma_50,
+                    rsi_14        = excluded.rsi_14,
+                    regime        = excluded.regime,
+                    signal        = excluded.signal,
+                    run_at        = excluded.run_at
+                """,
+                values,
+            )
+        conn.commit()
+
+    return {
+        "snapshot_dates": trade_dates,
+        "date_count": len(trade_dates),
+        "row_count": len(values),
+        "failures": [],
+    }
 
 
 # ------------------------------------------------------------------ trend snapshots (read)
@@ -1202,6 +1347,40 @@ def list_trend_snapshot_dates(limit: int = 50) -> list[str]:
             )
             rows = cur.fetchall()
     return [str(r[0].isoformat() if hasattr(r[0], "isoformat") else r[0]) for r in rows]
+
+
+def list_trend_snapshot_meta(limit: int = 100) -> list[dict]:
+    """Per-date snapshot metadata: ticker count, run time, trade date span."""
+    if not is_configured():
+        return []
+    with _db_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                select snapshot_date,
+                       count(*)            as tickers,
+                       max(run_at)         as run_at,
+                       max(trade_date)     as trade_date,
+                       max(snapshot_time)  as snapshot_time
+                from public.trend_snapshots
+                group by snapshot_date
+                order by snapshot_date desc
+                limit %s
+                """,
+                (limit,),
+            )
+            names = [d[0] for d in cur.description]
+            rows = [dict(zip(names, r)) for r in cur.fetchall()]
+    out = []
+    for r in rows:
+        out.append({
+            "date": str(r["snapshot_date"]),
+            "tickers": int(r["tickers"] or 0),
+            "run_at": r["run_at"].isoformat() if hasattr(r["run_at"], "isoformat") else r["run_at"],
+            "trade_date": str(r["trade_date"]),
+            "snapshot_time": r["snapshot_time"] or "",
+        })
+    return out
 
 
 def get_trend_snapshot_by_date(snapshot_date: str) -> list[dict]:

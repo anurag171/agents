@@ -31,6 +31,7 @@ def validate_ohlcv(
     df: pd.DataFrame,
     ticker: str,
     max_single_day_jump_pct: float = 40.0,
+    jump_lookback: int = 260,
 ) -> ValidationResult:
     """Validate one ticker's OHLCV DataFrame.
 
@@ -71,9 +72,20 @@ def validate_ohlcv(
     if bad_vol.any():
         _reject(reasons, f"negative volume on {int(bad_vol.sum())} rows")
 
+    # Jump test is scoped to the recent window and uses split-adjusted prices
+    # when available. Testing the full "max" history on raw close flagged every
+    # name that ever split or issued a bonus (RELIANCE, TCS, LT, KOTAKBANK,
+    # TATASTEEL, ONGC, BAJFINANCE) and silently dropped them from the pipeline.
+    rejected = 0
     if "close" in df.columns and len(df) > 1:
-        prev_close = df["close"].shift(1)
-        pct_change = (df["close"] / prev_close - 1.0) * 100.0
+        window = df.tail(int(jump_lookback) + 1)
+        series = window["close"]
+        if "adjusted_close" in window.columns:
+            adj = window["adjusted_close"]
+            if adj.notna().all() and (adj > 0).all():
+                series = adj
+        prev_close = series.shift(1)
+        pct_change = (series / prev_close - 1.0) * 100.0
         extreme = (pct_change.abs() > max_single_day_jump_pct).fillna(False)
         rejected = int(extreme.sum())
         if rejected:

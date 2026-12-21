@@ -29,6 +29,9 @@ class TrendSettings(BaseSettings):
     batch_size: int = Field(default=8, ge=1, le=50)
 
     # Ingestion / yfinance
+    # Indicators need ~60 sessions and the jump validator 260; "max" pulled 20
+    # years per ticker (130k rows) and made an ingest take ~2 minutes.
+    history_period: str = Field(default="2y")
     yfinance_timeout: int = Field(default=30, ge=1, le=300)
     yfinance_max_retries: int = Field(default=3, ge=0, le=10)
     yfinance_backoff_base: float = Field(default=2.0, ge=1.0, le=10.0)

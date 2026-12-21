@@ -46,6 +46,7 @@ class YFinanceAdapter(BaseAdapter):
 
     def __init__(self) -> None:
         settings = get_settings()
+        self.period = settings.history_period
         self.timeout = settings.yfinance_timeout
         self.max_retries = settings.yfinance_max_retries
         self.backoff_base = settings.yfinance_backoff_base
@@ -58,7 +59,7 @@ class YFinanceAdapter(BaseAdapter):
             try:
                 return yf.download(
                     ticker,
-                    period="max",
+                    period=self.period,
                     interval="1d",
                     progress=False,
                     auto_adjust=False,

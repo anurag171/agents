@@ -1,0 +1,732 @@
+﻿<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vitta-Mantri — Trend Snapshot Compare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    .tc-wrap { max-width: 1280px; margin: 0 auto; padding: 0 22px 40px; position: relative; z-index: 1; }
+    .tc-panel {
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+      padding: 16px 18px; backdrop-filter: blur(16px); box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .tc-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tc-panel h3 { margin: 0; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+    .tc-sub { color: var(--muted); font-size: 12px; }
+    .tc-hint { color: var(--muted); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+    .tc-controls { display: flex; flex-direction: column; gap: 12px; }
+    .tc-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .tc-row-between { justify-content: space-between; }
+    .tc-label { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+
+    .tc-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tc-chip {
+      background: var(--glass); border: 1px solid var(--line); color: var(--ink);
+      border-radius: 10px; padding: 6px 10px; cursor: pointer; text-align: left;
+      display: flex; flex-direction: column; gap: 2px; min-width: 92px;
+      transition: border-color .15s ease, background .15s ease, transform .15s ease;
+    }
+    .tc-chip:hover { border-color: var(--gold); transform: translateY(-1px); }
+    .tc-chip .d { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; font-weight: 600; }
+    .tc-chip .m { font-size: 10px; color: var(--muted); }
+    .tc-chip.on {
+      border-color: var(--gold); background: linear-gradient(135deg, rgba(62,224,194,.16), rgba(62,224,194,.04));
+      box-shadow: 0 0 0 1px var(--gold) inset;
+    }
+    .tc-chip.on .m { color: var(--gold-2); }
+
+    .tc-btn {
+      font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+      border-radius: 999px; padding: 9px 16px; border: 1px solid var(--line);
+      background: var(--glass); color: var(--ink); transition: all .15s ease;
+    }
+    .tc-btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold-2); }
+    .tc-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .tc-btn.primary { background: linear-gradient(135deg, var(--gold-2), var(--gold)); color: #04120f; border: 0; }
+    .tc-btn.primary:hover:not(:disabled) { opacity: .9; color: #04120f; }
+
+    .tc-status {
+      display: none; margin-bottom: 16px; padding: 10px 14px; border-radius: 12px;
+      font-size: 12px; border: 1px solid var(--line); background: var(--glass); color: var(--muted);
+    }
+    .tc-status.show { display: block; }
+    .tc-status.error { border-color: rgba(255,107,122,.45); color: var(--sell); background: var(--sell-bg); }
+    .tc-status.ok { border-color: rgba(62,224,138,.4); color: var(--buy); background: var(--buy-bg); }
+    .tc-status.warn { border-color: rgba(240,193,75,.4); color: var(--watch); background: var(--watch-bg); }
+
+    .tc-kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
+    @media (max-width: 1100px) { .tc-kpis { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 620px) { .tc-kpis { grid-template-columns: repeat(2, 1fr); } }
+    .tc-kpi {
+      background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+      padding: 12px 14px; backdrop-filter: blur(16px);
+    }
+    .tc-kpi .k { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+    .tc-kpi .v { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 22px; font-weight: 600; margin-top: 4px; }
+    .tc-kpi .s { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .pos { color: var(--buy); } .neg { color: var(--sell); } .neu { color: var(--watch); }
+
+    .tc-scroll { overflow: auto; max-height: 620px; border: 1px solid var(--line); border-radius: 12px; }
+    table.tc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+    table.tc-table th, table.tc-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    table.tc-table thead th {
+      position: sticky; top: 0; z-index: 3; background: var(--bg-2); color: var(--muted);
+      font-size: 10px; letter-spacing: .1em; text-transform: uppercase; font-weight: 600;
+      border-bottom: 1px solid var(--line);
+    }
+    table.tc-table thead tr.sub th { top: 32px; font-size: 10px; }
+    table.tc-table td.sticky, table.tc-table th.sticky {
+      position: sticky; left: 0; z-index: 2; background: var(--bg-2); font-weight: 600; color: var(--ink);
+    }
+    table.tc-table thead th.sticky { z-index: 4; }
+    table.tc-table tbody tr:hover td { background: rgba(120,196,214,.06); }
+    table.tc-table tbody tr:hover td.sticky { background: var(--bg-2); }
+    .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+    .num { text-align: right; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+
+    table.tc-heat { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 12px; }
+    table.tc-heat th {
+      position: sticky; top: 0; z-index: 3; background: var(--bg-2); color: var(--muted);
+      font-size: 10px; font-weight: 600; letter-spacing: .08em; padding: 8px; text-align: center;
+    }
+    table.tc-heat th.tk, table.tc-heat td.tk { position: sticky; left: 0; z-index: 2; text-align: left; background: var(--bg-2); }
+    table.tc-heat td.tk { padding: 6px 10px; font-weight: 600; border-radius: 8px; }
+    table.tc-heat td.tk .sub { display: block; font-size: 10px; color: var(--muted); font-weight: 400; }
+    table.tc-heat td.cell { text-align: center; padding: 6px 8px; border-radius: 8px; font-weight: 600; font-size: 11px; letter-spacing: .04em; cursor: default; }
+    .rg-bull { background: var(--buy-bg); color: var(--buy); border: 1px solid rgba(62,224,138,.35); }
+    .rg-bear { background: var(--sell-bg); color: var(--sell); border: 1px solid rgba(255,107,122,.35); }
+    .rg-mix  { background: var(--watch-bg); color: var(--watch); border: 1px solid rgba(240,193,75,.35); }
+    .rg-ins  { background: rgba(138,160,171,.10); color: var(--muted); border: 1px solid var(--line); }
+    .rg-none { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+    .shift { font-size: 11px; font-weight: 600; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--muted); align-items: center; }
+    .legend .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+
+    .tc-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 980px) { .tc-grid2 { grid-template-columns: 1fr; } }
+    .chart-box { position: relative; height: 340px; }
+
+    .tc-empty {
+      text-align: center; padding: 44px 20px; color: var(--muted);
+      border: 1px dashed var(--line); border-radius: 16px; background: var(--glass);
+    }
+    .tc-empty h4 { margin: 0 0 8px; color: var(--ink); font-family: Syne, sans-serif; font-size: 18px; }
+    .tc-empty p { margin: 0 auto 18px; max-width: 560px; font-size: 13px; line-height: 1.55; }
+    .hidden { display: none !important; }
+    .tc-foot { color: var(--muted); font-size: 12px; padding: 18px 0 0; }
+  </style>
+</head>
+<body data-theme="dark">
+  <div class="orb orb-a"></div>
+  <div class="orb orb-b"></div>
+
+  <header class="mast">
+    <div class="brand">
+      <div class="seal">VM</div>
+      <div>
+        <p class="kicker">वित्त मंत्री · trend compare</p>
+        <h1>Trend Snapshot Compare</h1>
+      </div>
+    </div>
+    <div class="status">
+      {% include "_nav.html" %}
+      <button id="theme" type="button" aria-label="Toggle theme">Light</button>
+    </div>
+  </header>
+
+  <main class="tc-wrap">
+    <section class="tc-panel tc-controls" id="controlsPanel">
+      <div class="tc-row tc-row-between">
+        <span class="tc-label">Snapshot dates</span>
+        <div class="tc-row">
+          <button id="pickLast2" class="tc-btn" type="button">Last 2</button>
+          <button id="pickLast5" class="tc-btn" type="button">Last 5</button>
+          <button id="pickNone" class="tc-btn" type="button">Clear</button>
+          <button id="loadBtn" class="tc-btn primary" type="button" disabled>Compare</button>
+          <button id="runBtn" class="tc-btn" type="button" title="Fetch EOD data and persist snapshots">Run ingest</button>
+        </div>
+      </div>
+      <div id="dateChips" class="tc-chips"></div>
+      <div class="tc-sub" id="dateCount">Loading snapshots…</div>
+    </section>
+
+    <div id="statusBar" class="tc-status"></div>
+
+    <section id="kpis" class="tc-kpis hidden"></section>
+
+    <div id="emptyState" class="tc-empty hidden">
+      <h4>No trend snapshots yet</h4>
+      <p>
+        The comparison view reads from <span class="mono">public.trend_snapshots</span>. Nothing has been persisted
+        for this Supabase project yet — run an ingest to fetch EOD data, compute DMA/RSI/regime, and seed the
+        trailing 30 sessions so there is something to compare.
+      </p>
+      <button id="seedBtn" class="tc-btn primary" type="button">Seed 30 sessions</button>
+    </div>
+
+    <section class="tc-panel hidden" id="heatPanel">
+      <div class="tc-panel-head">
+        <h3>Regime heatmap <span class="tc-hint">· ticker × date</span></h3>
+        <div class="legend">
+          <span><span class="dot rg-bull"></span>Bullish</span>
+          <span><span class="dot rg-mix"></span>Neutral / mixed</span>
+          <span><span class="dot rg-bear"></span>Bearish</span>
+          <span><span class="dot rg-ins"></span>Insufficient</span>
+          <span id="heatSummary"></span>
+        </div>
+      </div>
+      <div class="tc-row tc-row-between" style="margin-bottom:10px;">
+        <input id="tkFilter" type="search" placeholder="Filter ticker…" style="background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:var(--ink);font-family:inherit;font-size:12px;min-width:200px;" />
+        <select id="sortSel" style="background:var(--glass);border:1px solid var(--line);border-radius:999px;padding:8px 14px;color:var(--ink);font-family:inherit;font-size:12px;">
+          <option value="shift">Sort: biggest regime shift</option>
+          <option value="best">Sort: price change (best first)</option>
+          <option value="worst">Sort: price change (worst first)</option>
+          <option value="ticker">Sort: ticker A–Z</option>
+        </select>
+      </div>
+      <div id="heatmapWrap" class="tc-scroll"></div>
+    </section>
+
+    <section class="tc-grid2 hidden" id="chartsRow">
+      <div class="tc-panel">
+        <div class="tc-panel-head">
+          <h3>Close change % <span class="tc-hint" id="priceChartSub"></span></h3>
+        </div>
+        <div class="chart-box"><canvas id="priceChart"></canvas></div>
+      </div>
+      <div class="tc-panel">
+        <div class="tc-panel-head">
+          <h3>RSI 14 change <span class="tc-hint" id="rsiChartSub"></span></h3>
+        </div>
+        <div class="chart-box"><canvas id="rsiChart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="tc-panel hidden" id="tablePanel">
+      <div class="tc-panel-head">
+        <h3>Merged data <span class="tc-hint">· raw snapshot rows per date</span></h3>
+      </div>
+      <div id="tableWrap" class="tc-scroll"></div>
+    </section>
+
+    <footer class="tc-foot">
+      Vitta-Mantri Trend Snapshot Compare · Data from Supabase <span class="mono">public.trend_snapshots</span> · Not investment advice
+    </footer>
+  </main>
+  <script>
+    const API_BASE = "";
+    const REGIME_LABEL = { BULLISH: "BULL", BEARISH: "BEAR", NEUTRAL_MIXED: "MIX", INSUFFICIENT_DATA: "N/A" };
+    const REGIME_CLASS = { BULLISH: "rg-bull", BEARISH: "rg-bear", NEUTRAL_MIXED: "rg-mix", INSUFFICIENT_DATA: "rg-ins" };
+    const REGIME_RANK = { BULLISH: 2, NEUTRAL_MIXED: 1, BEARISH: 0 };
+    const INDEX_NAMES = { "^NSEI": "NIFTY 50", "^NSEBANK": "BANK NIFTY", "^BSESN": "SENSEX" };
+
+    const state = {
+      dates: [], meta: {}, selected: [], rows: [], loadedDates: [],
+      priceChart: null, rsiChart: null, sort: "shift", query: "", ingestTimer: null,
+    };
+
+    function $(id) { return document.getElementById(id); }
+    function fmtTicker(t) {
+      if (!t) return "";
+      if (INDEX_NAMES[t]) return INDEX_NAMES[t];
+      return t.replace(/\.(NS|BO)$/i, "").replace(/^\^/, "");
+    }
+    function ymd(d) { return d.replace(/-/g, ""); }
+    function shortDate(d) {
+      const dt = new Date(d + "T00:00:00");
+      if (isNaN(dt)) return d;
+      return dt.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+    }
+    function weekday(d) {
+      const dt = new Date(d + "T00:00:00");
+      if (isNaN(dt)) return "";
+      return dt.toLocaleDateString("en-GB", { weekday: "short" });
+    }
+    function pct(x) { return (x >= 0 ? "+" : "") + x.toFixed(2) + "%"; }
+    function num(v, dp) {
+      if (dp === undefined) dp = 2;
+      if (v === null || v === undefined || v === "") return "—";
+      const n = Number(v);
+      if (!isFinite(n)) return "—";
+      return n.toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+    }
+    function median(arr) {
+      const a = [...arr].sort((x, y) => x - y);
+      const mid = Math.floor(a.length / 2);
+      return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+    }
+
+    // ---------------- theme
+    function applyTheme(theme) {
+      document.documentElement.dataset.theme = theme;
+      document.body.dataset.theme = theme;
+      $("theme").textContent = theme === "dark" ? "Light" : "Dark";
+      localStorage.setItem("vm-theme", theme);
+    }
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    // ---------------- status
+    function showStatus(type, msg) {
+      const el = $("statusBar");
+      el.className = "tc-status show" + (type ? " " + type : "");
+      el.textContent = msg;
+    }
+
+    // ---------------- dates
+    async function loadDates() {
+      let res, json;
+      try {
+        res = await fetch(API_BASE + "/api/trend/compare/dates");
+        json = await res.json();
+      } catch (err) {
+        showStatus("error", "Could not reach the API: " + err.message);
+        return;
+      }
+      if (!res.ok || json.error) {
+        showStatus("error", "Failed to load snapshot dates: " + (json.error || res.status));
+        return;
+      }
+      state.dates = json.dates || [];
+      state.meta = {};
+      for (const s of (json.snapshots || [])) state.meta[s.date] = s;
+
+      if (state.dates.length === 0) {
+        $("emptyState").classList.remove("hidden");
+        $("controlsPanel").classList.add("hidden");
+        ["kpis", "heatPanel", "chartsRow", "tablePanel"].forEach((id) => $(id).classList.add("hidden"));
+        return;
+      }
+      $("emptyState").classList.add("hidden");
+      $("controlsPanel").classList.remove("hidden");
+
+      state.selected = state.selected.filter((d) => state.dates.includes(d));
+      if (state.selected.length === 0) state.selected = state.dates.slice(0, 2);
+      renderChips();
+      updateControls();
+      if (state.selected.length >= 1) loadData();
+    }
+
+    function renderChips() {
+      const wrap = $("dateChips");
+      wrap.innerHTML = "";
+      for (const d of state.dates) {
+        const meta = state.meta[d] || {};
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tc-chip" + (state.selected.includes(d) ? " on" : "");
+        btn.innerHTML =
+          '<span class="d">' + shortDate(d) + "</span>" +
+          '<span class="m">' + weekday(d) + " · " + (meta.tickers || 0) + " tk</span>";
+        btn.title = d + (meta.run_at ? " · captured " + meta.run_at : "");
+        btn.addEventListener("click", () => toggleDate(d));
+        wrap.appendChild(btn);
+      }
+    }
+
+    function toggleDate(d) {
+      if (state.selected.includes(d)) state.selected = state.selected.filter((x) => x !== d);
+      else state.selected.push(d);
+      state.selected.sort();
+      renderChips();
+      updateControls();
+    }
+
+    function updateControls() {
+      const n = state.selected.length;
+      $("loadBtn").disabled = n < 1;
+      const sorted = [...state.selected].sort();
+      $("dateCount").textContent =
+        n === 0
+          ? state.dates.length + " snapshot dates available · select at least one"
+          : n + " selected" + (n >= 2
+              ? " · " + shortDate(sorted[0]) + " → " + shortDate(sorted[n - 1])
+              : " · pick a second date to compare");
+    }
+    // ---------------- data
+    async function loadData() {
+      if (state.selected.length < 1) return;
+      const chrono = [...state.selected].sort();
+      const qs = chrono.map((d) => "dates=" + encodeURIComponent(d)).join("&");
+      $("loadBtn").disabled = true;
+      showStatus("", "Loading " + chrono.length + " snapshot(s)…");
+      let res, json;
+      try {
+        res = await fetch(API_BASE + "/api/trend/compare/data?" + qs);
+        json = await res.json();
+      } catch (err) {
+        showStatus("error", "Load failed: " + err.message);
+        $("loadBtn").disabled = false;
+        return;
+      }
+      $("loadBtn").disabled = false;
+      if (!res.ok || json.error) {
+        showStatus("error", "Failed to load data: " + (json.error || res.status));
+        return;
+      }
+      state.rows = json.rows || [];
+      state.loadedDates = json.dates || chrono;
+
+      if (state.rows.length === 0) {
+        showStatus("warn", "No rows stored for the selected dates. Try another snapshot date or re-run ingest.");
+        ["kpis", "heatPanel", "chartsRow", "tablePanel"].forEach((id) => $(id).classList.add("hidden"));
+        return;
+      }
+      const n = state.loadedDates.length;
+      showStatus("ok",
+        "Loaded " + state.rows.length + " tickers across " + n + " date" + (n === 1 ? "" : "s") +
+        (n >= 2 ? " (" + shortDate(state.loadedDates[0]) + " → " + shortDate(state.loadedDates[n - 1]) + ")." : ".")
+      );
+      // Panels must be visible BEFORE Chart.js builds: a canvas inside a
+      // display:none container is sized 0x0 and never paints.
+      $("kpis").classList.remove("hidden");
+      $("heatPanel").classList.remove("hidden");
+      $("chartsRow").classList.toggle("hidden", n < 2);
+      $("tablePanel").classList.remove("hidden");
+
+      renderKpis();
+      renderHeatmap();
+      renderTable();
+      if (n >= 2) {
+        try {
+          renderCharts();
+        } catch (err) {
+          showStatus("warn", "Loaded table + heatmap; charts failed: " + err.message);
+        }
+      }
+
+    }
+
+    function firstLastValues(row) {
+      const dates = state.loadedDates;
+      const a = dates[0], b = dates[dates.length - 1];
+      const cA = row["close_" + ymd(a)], cB = row["close_" + ymd(b)];
+      const rA = row["rsi_14_" + ymd(a)], rB = row["rsi_14_" + ymd(b)];
+      const gA = row["regime_" + ymd(a)], gB = row["regime_" + ymd(b)];
+      let change = null;
+      if (cA != null && cB != null && Number(cA) !== 0) change = (Number(cB) - Number(cA)) / Number(cA) * 100;
+      let rsiDelta = null;
+      if (rA != null && rB != null) rsiDelta = Number(rB) - Number(rA);
+      const rankA = REGIME_RANK[gA], rankB = REGIME_RANK[gB];
+      const shift = (rankA !== undefined && rankB !== undefined) ? rankB - rankA : null;
+      return { change: change, rsiDelta: rsiDelta, shift: shift, gA: gA, gB: gB };
+    }
+
+    function sortedRows() {
+      const rows = state.rows.filter((r) => {
+        if (!state.query) return true;
+        return fmtTicker(r.ticker).toLowerCase().includes(state.query) || r.ticker.toLowerCase().includes(state.query);
+      });
+      const keyed = rows.map((r) => ({ row: r, m: firstLastValues(r) }));
+      const byTicker = (a, b) => fmtTicker(a.row.ticker).localeCompare(fmtTicker(b.row.ticker));
+      if (state.sort === "ticker") keyed.sort(byTicker);
+      else if (state.sort === "best") keyed.sort((a, b) => (b.m.change === null ? -1e9 : b.m.change) - (a.m.change === null ? -1e9 : a.m.change));
+      else if (state.sort === "worst") keyed.sort((a, b) => (a.m.change === null ? 1e9 : a.m.change) - (b.m.change === null ? 1e9 : b.m.change));
+      else keyed.sort((a, b) => {
+        const sa = a.m.shift === null ? -99 : a.m.shift, sb = b.m.shift === null ? -99 : b.m.shift;
+        const ca = a.m.change === null ? -1e9 : a.m.change, cb = b.m.change === null ? -1e9 : b.m.change;
+        return (sb - sa) || (cb - ca) || byTicker(a, b);
+      });
+      return keyed;
+    }
+
+    // ---------------- KPIs
+    function kpiCard(k, v, s, cls) {
+      return '<div class="tc-kpi"><div class="k">' + k + '</div><div class="v ' + (cls || "") + '">' + v +
+        '</div><div class="s">' + (s || "") + "</div></div>";
+    }
+    function renderKpis() {
+      const dates = state.loadedDates;
+      const keyed = state.rows.map((r) => ({ row: r, m: firstLastValues(r) }));
+      const changes = keyed.map((k) => k.m.change).filter((v) => v !== null);
+      const avg = changes.length ? changes.reduce((a, b) => a + b, 0) / changes.length : null;
+      const up = changes.filter((v) => v > 0).length;
+      const down = changes.filter((v) => v < 0).length;
+      const upgrades = keyed.filter((k) => k.m.shift !== null && k.m.shift > 0).length;
+      const downgrades = keyed.filter((k) => k.m.shift !== null && k.m.shift < 0).length;
+      const cards = [];
+      cards.push(kpiCard("Snapshots", String(dates.length),
+        dates.length >= 2 ? shortDate(dates[0]) + " → " + shortDate(dates[dates.length - 1]) : shortDate(dates[0])));
+      cards.push(kpiCard("Tickers", String(state.rows.length), "in merged view"));
+      cards.push(kpiCard("Avg close change", avg === null ? "—" : pct(avg),
+        changes.length ? "median " + pct(median(changes)) : "needs 2 dates",
+        avg === null ? "" : (avg >= 0 ? "pos" : "neg")));
+      cards.push(kpiCard("Breadth", up + " / " + down, "advancers / decliners", up >= down ? "pos" : "neg"));
+      cards.push(kpiCard("Regime upgrades", String(upgrades), "improved vs first date", upgrades ? "pos" : ""));
+      cards.push(kpiCard("Regime downgrades", String(downgrades), "weakened vs first date", downgrades ? "neg" : ""));
+      $("kpis").innerHTML = cards.join("");
+    }
+    // ---------------- heatmap
+    function renderHeatmap() {
+      const dates = state.loadedDates;
+      const keyed = sortedRows();
+      const wrap = $("heatmapWrap");
+      if (!keyed.length) {
+        wrap.innerHTML = '<div style="padding:24px;color:var(--muted);text-align:center;font-size:12px;">No tickers match that filter.</div>';
+        return;
+      }
+      let html = '<table class="tc-heat"><thead><tr><th class="tk">Ticker</th>';
+      for (const d of dates) html += "<th>" + shortDate(d) + "</th>";
+      html += "<th>Δ Close</th><th>Shift</th></tr></thead><tbody>";
+
+      for (const item of keyed) {
+        const row = item.row, m = item.m;
+        html += '<tr><td class="tk">' + fmtTicker(row.ticker) + '<span class="sub">' + row.ticker + "</span></td>";
+        for (const d of dates) {
+          const suf = ymd(d);
+          const reg = row["regime_" + suf] || "";
+          const cls = REGIME_CLASS[reg] || "rg-none";
+          const label = REGIME_LABEL[reg] || "—";
+          const tip = d + " · regime " + (reg || "n/a") +
+            " · close " + num(row["close_" + suf]) +
+            " · RSI " + num(row["rsi_14_" + suf], 1) +
+            " · signal " + (row["signal_" + suf] || "n/a");
+          html += '<td class="cell ' + cls + '" title="' + tip + '">' + label + "</td>";
+        }
+        let dCls = "", dTxt = "—";
+        if (m.change !== null) { dCls = m.change > 0 ? "pos" : (m.change < 0 ? "neg" : "neu"); dTxt = pct(m.change); }
+        html += '<td class="num ' + dCls + '">' + dTxt + "</td>";
+        let sHtml = '<span style="color:var(--muted)">—</span>';
+        if (m.shift !== null && m.shift > 0) sHtml = '<span class="shift pos">▲ up</span>';
+        else if (m.shift !== null && m.shift < 0) sHtml = '<span class="shift neg">▼ down</span>';
+        else if (m.gA && m.gB && m.gA === m.gB) sHtml = '<span class="shift" style="color:var(--muted)">flat</span>';
+        html += "<td>" + sHtml + "</td></tr>";
+      }
+      html += "</tbody></table>";
+      wrap.innerHTML = html;
+
+      const upg = keyed.filter((k) => k.m.shift !== null && k.m.shift > 0).length;
+      const dng = keyed.filter((k) => k.m.shift !== null && k.m.shift < 0).length;
+      $("heatSummary").textContent = "· " + upg + " up / " + dng + " down";
+    }
+
+    // ---------------- charts
+    function renderCharts() {
+      const dates = state.loadedDates;
+      if (dates.length < 2) return;
+      if (typeof Chart === "undefined") {
+        showStatus("warn", "Chart.js did not load from CDN — heatmap and table still work.");
+        return;
+      }
+      const keyed = state.rows.map((r) => Object.assign({ name: fmtTicker(r.ticker) }, firstLastValues(r)));
+      const price = keyed.filter((k) => k.change !== null).sort((a, b) => b.change - a.change);
+      const rsi = keyed.filter((k) => k.rsiDelta !== null).sort((a, b) => b.rsiDelta - a.rsiDelta);
+
+      const ink = cssVar("--ink"), muted = cssVar("--muted"), line = cssVar("--line");
+      const buy = cssVar("--buy"), sell = cssVar("--sell"), gold = cssVar("--gold");
+      $("priceChartSub").textContent = "· " + shortDate(dates[0]) + " → " + shortDate(dates[dates.length - 1]);
+      $("rsiChartSub").textContent = "· points, first → last date";
+
+      const boxH = Math.max(320, Math.max(price.length, rsi.length) * 26 + 40);
+      document.querySelectorAll(".chart-box").forEach((el) => { el.style.height = boxH + "px"; });
+
+      const buildOpts = (xTitle) => ({
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 250 },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: "rgba(7,16,24,.95)", borderColor: line, borderWidth: 1,
+            titleColor: ink, bodyColor: ink,
+            callbacks: {
+              label: function (ctx) { return " " + (ctx.parsed.x >= 0 ? "+" : "") + ctx.parsed.x.toFixed(2); },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: { color: line }, border: { display: false },
+            ticks: { color: muted, font: { size: 10, family: "IBM Plex Mono" } },
+            title: { display: true, text: xTitle, color: muted, font: { size: 10 } },
+          },
+          y: { grid: { display: false }, ticks: { color: ink, font: { size: 11, weight: "600" } } },
+        },
+      });
+
+      if (state.priceChart) state.priceChart.destroy();
+      state.priceChart = new Chart($("priceChart"), {
+        type: "bar",
+        data: {
+          labels: price.map((p) => p.name),
+          datasets: [{
+            data: price.map((p) => p.change),
+            backgroundColor: price.map((p) => (p.change >= 0 ? buy : sell)),
+            borderRadius: 4, barPercentage: 0.72,
+          }],
+        },
+        options: buildOpts("Change %"),
+      });
+
+      if (state.rsiChart) state.rsiChart.destroy();
+      state.rsiChart = new Chart($("rsiChart"), {
+        type: "bar",
+        data: {
+          labels: rsi.map((p) => p.name),
+          datasets: [{
+            data: rsi.map((p) => p.rsiDelta),
+            backgroundColor: rsi.map((p) => (p.rsiDelta >= 0 ? gold : sell)),
+            borderRadius: 4, barPercentage: 0.72,
+          }],
+        },
+        options: buildOpts("RSI points"),
+      });
+    }
+    // ---------------- merged table
+    function renderTable() {
+      const dates = state.loadedDates;
+      const keyed = sortedRows();
+      const metrics = [
+        ["close", "Close", 2], ["dma_20", "DMA 20", 2], ["dma_50", "DMA 50", 2],
+        ["rsi_14", "RSI 14", 1], ["regime", "Regime", 0], ["signal", "Signal", 0],
+      ];
+      let html = '<table class="tc-table"><thead><tr><th class="sticky" rowspan="2">Ticker</th>';
+      for (const d of dates) {
+        html += '<th colspan="' + metrics.length + '" style="text-align:center;border-left:1px solid var(--line);">' + d + "</th>";
+      }
+      html += '</tr><tr class="sub">';
+      for (const d of dates) {
+        html += metrics.map((m, i) =>
+          "<th" + (i === 0 ? ' style="border-left:1px solid var(--line);"' : "") + ">" + m[1] + "</th>"
+        ).join("");
+      }
+      html += "</tr></thead><tbody>";
+
+      for (const item of keyed) {
+        const row = item.row;
+        html += '<tr><td class="sticky">' + fmtTicker(row.ticker) + "</td>";
+        for (const d of dates) {
+          const suf = ymd(d);
+          metrics.forEach((m, i) => {
+            const key = m[0], dp = m[2];
+            const v = row[key + "_" + suf];
+            const style = i === 0 ? ' style="border-left:1px solid var(--line);"' : "";
+            if (key === "regime") {
+              const cls = REGIME_CLASS[v] || "rg-none";
+              html += "<td" + style + '><span class="cell ' + cls +
+                '" style="display:inline-block;border-radius:6px;padding:2px 6px;font-size:10px;font-weight:600;">' +
+                (REGIME_LABEL[v] || "—") + "</span></td>";
+            } else if (key === "signal") {
+              const sig = v || "—";
+              const cls = /BUY/.test(sig) ? "pos" : (/SELL/.test(sig) ? "neg" : "");
+              html += '<td class="' + cls + '"' + style + ">" + sig + "</td>";
+            } else {
+              html += '<td class="num"' + style + ">" + (v == null ? "—" : num(v, dp)) + "</td>";
+            }
+          });
+        }
+        html += "</tr>";
+      }
+      html += "</tbody></table>";
+      $("tableWrap").innerHTML = html;
+    }
+
+    async function fetchJson(url, opts) {
+      const res = await fetch(url, opts);
+      const raw = await res.text();
+      let json = null;
+      try { json = raw ? JSON.parse(raw) : {}; } catch (e) { json = null; }
+      return { res: res, json: json, raw: raw };
+    }
+
+    // ---------------- ingest trigger
+    async function runIngest(backfillDays) {
+      const btns = [$("runBtn"), $("seedBtn")];
+      btns.forEach((b) => { if (b) b.disabled = true; });
+      showStatus("", backfillDays
+        ? "Fetching EOD data and seeding " + backfillDays + " sessions… about 20–40 seconds."
+        : "Fetching EOD data…");
+      try {
+        const out = await fetchJson(API_BASE + "/api/trend/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ backfill_days: backfillDays || 0 }),
+        });
+        const res = out.res, json = out.json;
+        if (!res.ok || !json) {
+          const detail = (json && json.error) ? json.error : "HTTP " + res.status;
+          showStatus("error", "Ingest could not start: " + detail);
+          btns.forEach((b) => { if (b) b.disabled = false; });
+          return;
+        }
+        state.pollFails = 0;
+        pollIngest();
+      } catch (err) {
+        showStatus("error", "Ingest request failed: " + err.message);
+        btns.forEach((b) => { if (b) b.disabled = false; });
+      }
+    }
+
+    function pollIngest() {
+      if (state.ingestTimer) clearInterval(state.ingestTimer);
+      state.ingestTimer = setInterval(async () => {
+        let s;
+        try {
+          const out = await fetchJson(API_BASE + "/api/trend/ingest/status");
+          s = out.json;
+          if (!s) {
+            state.pollFails = (state.pollFails || 0) + 1;
+            if (state.pollFails >= 5) {
+              clearInterval(state.ingestTimer);
+              state.ingestTimer = null;
+              $("runBtn").disabled = false;
+              const sb0 = $("seedBtn"); if (sb0) sb0.disabled = false;
+              showStatus("error", "Lost contact with ingest status endpoint (HTTP " + out.res.status + ").");
+            }
+            return;
+          }
+          state.pollFails = 0;
+        } catch (err) { return; }
+        if (s.running) {
+          const p = s.progress || {};
+          showStatus("", "Ingest running… " + (p.done || 0) + "/" + (p.total || 0) + (p.symbol ? " · " + p.symbol : ""));
+          return;
+        }
+        clearInterval(state.ingestTimer);
+        state.ingestTimer = null;
+        $("runBtn").disabled = false;
+        const sb = $("seedBtn"); if (sb) sb.disabled = false;
+        if (s.error) { showStatus("error", "Ingest failed: " + s.error); return; }
+        const saved = s.saved || {};
+        if (saved.error) showStatus("warn", "Ingest ran but persistence failed: " + saved.error);
+        else if (saved.date_count) showStatus("ok", "Seeded " + saved.date_count + " snapshot dates (" + saved.row_count + " rows).");
+        else if (saved.row_count) showStatus("ok", "Snapshot saved for " + saved.snapshot_date + " (" + saved.row_count + " tickers).");
+        await loadDates();
+      }, 1500);
+    }
+
+    // ---------------- wire up
+    $("theme").addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      applyTheme(next);
+      if (state.rows.length && state.loadedDates.length >= 2) renderCharts();
+    });
+    $("loadBtn").addEventListener("click", loadData);
+    $("pickLast2").addEventListener("click", () => { state.selected = state.dates.slice(0, 2); renderChips(); updateControls(); loadData(); });
+    $("pickLast5").addEventListener("click", () => { state.selected = state.dates.slice(0, 5); renderChips(); updateControls(); loadData(); });
+    $("pickNone").addEventListener("click", () => { state.selected = []; renderChips(); updateControls(); });
+    $("runBtn").addEventListener("click", () => runIngest(0));
+    $("seedBtn").addEventListener("click", () => runIngest(30));
+    $("tkFilter").addEventListener("input", (e) => {
+      state.query = e.target.value.trim().toLowerCase();
+      if (state.rows.length) { renderHeatmap(); renderTable(); }
+    });
+    $("sortSel").addEventListener("change", (e) => {
+      state.sort = e.target.value;
+      if (state.rows.length) { renderHeatmap(); renderTable(); }
+    });
+
+    applyTheme(localStorage.getItem("vm-theme") === "light" ? "light" : "dark");
+    loadDates();
+  </script>
+</body>
+</html>

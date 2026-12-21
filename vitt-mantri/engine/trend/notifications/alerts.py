@@ -31,7 +31,6 @@ def log_run(
     """Emit a structured JSON log event for observability."""
     payload: dict[str, Any] = {
         "run_id": run_id,
-        "stage": stage,
         "level": level,
         **extra,
     }
@@ -45,8 +44,10 @@ def log_run(
         payload["errors"] = errors
         payload["error_count"] = len(errors)
 
+    # structlog bound loggers take the event message positionally; passing it
+    # only as a keyword raises TypeError and used to abort every ingest ticker.
     log_method = getattr(logger, level.lower(), logger.info)
-    log_method(**payload)
+    log_method(stage, **payload)
 
 
 def _post_webhook(url: str, payload: dict[str, Any]) -> None:

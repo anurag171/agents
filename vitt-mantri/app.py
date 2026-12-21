@@ -25,7 +25,8 @@ from engine.fundamental import supabase_store
 from engine.quotes import fetch_tape
 from engine.scraper import scrape_all
 from engine import settings
-from engine.trend.pipeline import ingest_all, latest_status, regime_history
+from engine.trend.config.settings import get_settings
+from engine.trend.pipeline import ingest_all, latest_status, load_watchlist, regime_history
 
 
 WATCHLIST = settings.watchlist_tickers()
@@ -73,6 +74,7 @@ _load_user_llm_env()
 
 app = Flask(__name__)
 
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 STATE = {
     "news": [],
     "board": [],
@@ -528,6 +530,17 @@ TREND_JOB = {
 }
 
 
+def _summary_view(summary):
+    """Drop the raw row payload from an ingest summary before it hits JSON.
+
+    ingest_all() attaches every computed OHLC row (tens of thousands) under
+    "rows" for the persistence step. That must never be serialised to a client.
+    """
+    if not isinstance(summary, dict):
+        return summary
+    return {k: v for k, v in summary.items() if k != "rows"}
+
+
 def _trend_job_snapshot():
     with TREND_JOB["lock"]:
         return {
@@ -537,12 +550,28 @@ def _trend_job_snapshot():
             "started_at": TREND_JOB["started_at"],
             "finished_at": TREND_JOB["finished_at"],
             "progress": dict(TREND_JOB["progress"]),
-            "result": TREND_JOB["result"],
+            "result": _summary_view(TREND_JOB["result"]),
+            "saved": TREND_JOB.get("saved"),
             "error": TREND_JOB["error"],
         }
 
 
-def _run_trend_ingest_thread(watchlist_path, batch_size):
+def _persist_trend_rows(rows, backfill_days=0):
+    """Write an ingest run to Supabase.
+
+    backfill_days > 0 seeds one snapshot per trailing trade date so the
+    comparison view has history to work with on a fresh install.
+    """
+    if not rows:
+        return None
+    if not supabase_store.is_configured():
+        return {"error": "Supabase not configured"}
+    if backfill_days and int(backfill_days) > 0:
+        return supabase_store.save_trend_snapshot_history(rows, days=int(backfill_days))
+    return supabase_store.save_trend_snapshot(rows)
+
+
+def _run_trend_ingest_thread(watchlist_path, batch_size, backfill_days=0):
     def on_progress(done, total, symbol, err):
         with TREND_JOB["lock"]:
             TREND_JOB["progress"] = {
@@ -564,9 +593,27 @@ def _run_trend_ingest_thread(watchlist_path, batch_size):
 
         settings = get_settings()
         wl = watchlist_path or str(settings.watchlist_path)
+        try:
+            total = len(load_watchlist(wl))
+        except Exception:
+            total = 0
+        with TREND_JOB["lock"]:
+            TREND_JOB["progress"] = {"done": 0, "total": total, "symbol": "", "error": None}
         summary = ingest_all(watchlist_path=wl)
         with TREND_JOB["lock"]:
-            TREND_JOB["result"] = summary
+            TREND_JOB["progress"] = {
+                "done": int(summary.get("success_tickers") or 0) + int(summary.get("failed_count") or 0),
+                "total": total,
+                "symbol": "",
+                "error": None,
+            }
+        try:
+            saved = _persist_trend_rows(summary.get("rows") or [], backfill_days)
+        except Exception as exc:
+            saved = {"error": str(exc)}
+        with TREND_JOB["lock"]:
+            TREND_JOB["result"] = _summary_view(summary)
+            TREND_JOB["saved"] = saved
             TREND_JOB["error"] = None
     except Exception as exc:
         with TREND_JOB["lock"]:
@@ -584,6 +631,7 @@ def trend_ingest():
     payload = request.json or {}
     watchlist_path = payload.get("watchlist_path")
     batch_size = int(payload.get("batch_size") or 8)
+    backfill_days = int(payload.get("backfill_days") or 0)
     with TREND_JOB["lock"]:
         already_running = TREND_JOB["running"]
         if not already_running:
@@ -595,6 +643,7 @@ def trend_ingest():
                 "finished_at": None,
                 "progress": {"done": 0, "total": 0, "symbol": "", "error": None},
                 "result": None,
+                "saved": None,
                 "errors": [],
                 "error": None,
             })
@@ -602,7 +651,7 @@ def trend_ingest():
         return jsonify({**_trend_job_snapshot(), "error": "A trend ingest run is already in progress."}), 409
     t = threading.Thread(
         target=_run_trend_ingest_thread,
-        args=(watchlist_path, batch_size),
+        args=(watchlist_path, batch_size, backfill_days),
         daemon=True,
     )
     t.start()
@@ -672,9 +721,8 @@ def trend_cron():
     try:
         summary = ingest_all(watchlist_path=str(settings.watchlist_path))
         rows = summary.get("rows") or []
-        supabase_saved = None
-        if rows:
-            supabase_saved = supabase_store.save_trend_snapshot(rows)
+        backfill_days = int(request.args.get("backfill_days") or 0)
+        supabase_saved = _persist_trend_rows(rows, backfill_days)
         return jsonify({
             "ok": True,
             "summary": {
@@ -738,6 +786,83 @@ def listing_cron():
         })
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+# ------------------------------------------------------------------ trend snapshot comparison (UI + API)
+
+
+@app.route("/api/trend/compare/dates", methods=["GET"])
+def trend_compare_dates():
+    """List available trend snapshot dates, newest first, with metadata."""
+    if not supabase_store.is_configured():
+        return jsonify({"error": "Supabase not configured"}), 503
+    try:
+        snapshots = supabase_store.list_trend_snapshot_meta(limit=100)
+        return jsonify({
+            "dates": [s["date"] for s in snapshots],
+            "snapshots": snapshots,
+        })
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/trend/compare/data", methods=["GET"])
+def trend_compare_data():
+    """Return merged trend rows for the given snapshot dates.
+
+    Query params:
+        dates   repeated date strings, e.g. ?dates=2026-12-18&dates=2026-12-19
+    """
+    if not supabase_store.is_configured():
+        return jsonify({"error": "Supabase not configured"}), 503
+    dates = [d for d in dict.fromkeys(request.args.getlist("dates")) if d]
+    if not dates:
+        return jsonify({"error": "provide at least one ?dates="}), 400
+    dates = sorted(dates)
+    try:
+        merged: dict[str, dict] = {}
+        for d in dates:
+            rows = supabase_store.get_trend_snapshot_by_date(d)
+            for r in rows:
+                ticker = r.get("ticker")
+                if not ticker:
+                    continue
+                if ticker not in merged:
+                    merged[ticker] = {"ticker": ticker}
+                suffix = d.replace("-", "")
+                merged[ticker][f"trade_date_{suffix}"] = r.get("trade_date")
+                merged[ticker][f"close_{suffix}"] = r.get("close")
+                merged[ticker][f"dma_20_{suffix}"] = r.get("dma_20")
+                merged[ticker][f"dma_50_{suffix}"] = r.get("dma_50")
+                merged[ticker][f"rsi_14_{suffix}"] = r.get("rsi_14")
+                merged[ticker][f"regime_{suffix}"] = r.get("regime")
+                merged[ticker][f"signal_{suffix}"] = r.get("signal")
+        rows = list(merged.values())
+        # Sort by the first date's regime rank (bullish first), then ticker.
+        regime_rank = {
+            "BULLISH": 0,
+            "NEUTRAL_MIXED": 1,
+            "BEARISH": 2,
+            "INSUFFICIENT_DATA": 3,
+            "": 4,
+            None: 4,
+        }
+        first_suffix = dates[0].replace("-", "")
+        rows.sort(
+            key=lambda r: (
+                regime_rank.get(r.get(f"regime_{first_suffix}"), 4),
+                r["ticker"],
+            )
+        )
+        return jsonify({"dates": dates, "rows": _json_safe(rows)})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/trend/compare")
+def trend_compare_page():
+    """Render the trend snapshot comparison page."""
+    return render_template("trend_compare.html")
 
 
 # ------------------------------------------------------------------ fundamental UI pages
@@ -823,7 +948,7 @@ def _trend_scheduler_loop() -> None:
                 summary["supabase_saved"] = supabase_saved
             with TREND_SCHEDULER["lock"]:
                 TREND_SCHEDULER["last_run"] = datetime.now(IST).isoformat()
-                TREND_SCHEDULER["last_summary"] = summary
+                TREND_SCHEDULER["last_summary"] = _summary_view(summary)
                 TREND_SCHEDULER["last_error"] = None
                 TREND_SCHEDULER["running"] = False
         except Exception as exc:
@@ -834,9 +959,20 @@ def _trend_scheduler_loop() -> None:
 
 @app.route("/api/trend/scheduler/status", methods=["GET"])
 def trend_scheduler_status():
-    """Background trend scheduler status."""
+    """Background trend scheduler status.
+
+    TREND_SCHEDULER holds an RLock, which jsonify cannot serialise -- return an
+    explicit payload instead of dict(TREND_SCHEDULER).
+    """
     with TREND_SCHEDULER["lock"]:
-        return jsonify(dict(TREND_SCHEDULER))
+        payload = {
+            "enabled": TREND_SCHEDULER["enabled"],
+            "running": TREND_SCHEDULER["running"],
+            "last_run": TREND_SCHEDULER["last_run"],
+            "last_error": TREND_SCHEDULER["last_error"],
+            "last_summary": _summary_view(TREND_SCHEDULER["last_summary"]),
+        }
+    return jsonify(payload)
 
 
 @app.route("/api/trend/scheduler/toggle", methods=["POST"])
