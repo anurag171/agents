@@ -106,6 +106,30 @@ SCHEMA_STATEMENTS = (
     create index if not exists listing_snapshots_date_idx
         on public.listing_snapshots (snapshot_date)
     """,
+    """
+    create table if not exists public.trend_snapshots (
+        snapshot_date   date not null,
+        run_at          timestamptz not null default now(),
+        snapshot_time   text not null default '',
+        ticker          text not null,
+        trade_date      date not null,
+        close           numeric(14, 4),
+        dma_20          numeric(14, 4),
+        dma_50          numeric(14, 4),
+        rsi_14          numeric(8, 2),
+        regime          text not null default '',
+        signal          text not null default '',
+        primary key (snapshot_date, ticker)
+    )
+    """,
+    """
+    create index if not exists trend_snapshots_date_idx
+        on public.trend_snapshots (snapshot_date desc)
+    """,
+    """
+    create index if not exists trend_snapshots_ticker_idx
+        on public.trend_snapshots (ticker, snapshot_date desc)
+    """,
 )
 
 
@@ -138,9 +162,9 @@ def supabase_key() -> str:
 
 
 def supabase_dsn() -> str:
-    dsn = _env("SUPABASE_DB_URL") or _env("DATABASE_URL")
-    if dsn:
-        return dsn
+    # Prefer individual SUPABASE_DB_* vars over DATABASE_URL, because DATABASE_URL
+    # is often misconfigured (wrong host/user) and points at the IPv6-only direct
+    # host instead of the IPv4 Supavisor pooler.
     password = (
         _env("SUPABASE_DB_PASSWORD")
         or _env("POSTGRES_PASSWORD")
@@ -266,13 +290,201 @@ def ensure_schema() -> dict:
                 select table_name
                 from information_schema.tables
                 where table_schema = 'public'
-                  and table_name in ('screener_snapshots', 'listing_snapshots')
+                  and table_name in ('screener_snapshots', 'listing_snapshots', 'trend_snapshots')
                 order by table_name
                 """
             )
             tables = [row[0] for row in cur.fetchall()]
         conn.commit()
     return {"tables": tables, "statements": len(SCHEMA_STATEMENTS)}
+
+
+
+# ------------------------------------------------------------------ trend snapshots
+
+def save_trend_snapshot(
+    rows: list[dict],
+    snapshot_date: str | None = None,
+    run_at: str | None = None,
+) -> dict:
+    if not is_configured():
+        raise RuntimeError(
+            "Supabase is not configured. Set SUPABASE_URL + SUPABASE_SERVICE_KEY "
+            "or SUPABASE_DB_URL/SUPABASE_DB_PASSWORD."
+        )
+    now_ist = datetime.now(IST)
+    snapshot_date = snapshot_date or now_ist.date().isoformat()
+    run_at = run_at or now_ist.astimezone(timezone.utc).isoformat()
+    snapshot_time = _time_from_ts(run_at) or now_ist.strftime("%H:%M:%S")
+
+    docs = []
+    for r in rows:
+        docs.append({
+            "snapshot_date": snapshot_date,
+            "snapshot_time": snapshot_time,
+            "ticker": r.get("ticker", ""),
+            "trade_date": str(r.get("trade_date", "")),
+            "close": r.get("close"),
+            "dma_20": r.get("dma_20"),
+            "dma_50": r.get("dma_50"),
+            "rsi_14": r.get("rsi_14"),
+            "regime": r.get("regime", ""),
+            "signal": r.get("signal", ""),
+            "run_at": run_at,
+        })
+    if not docs:
+        raise RuntimeError(
+            "Refusing to save an empty trend snapshot (previous snapshot kept)."
+        )
+
+    if has_rest_config():
+        _request(
+            "DELETE",
+            "/rest/v1/trend_snapshots",
+            params={"snapshot_date": f"eq.{snapshot_date}"},
+            prefer="return=minimal",
+        )
+        for start in range(0, len(docs), 200):
+            _request(
+                "POST",
+                "/rest/v1/trend_snapshots",
+                params={
+                    "on_conflict": "snapshot_date,ticker",
+                },
+                payload=docs[start : start + 200],
+                prefer="resolution=merge-duplicates,return=minimal",
+            )
+        return {
+            "snapshot_date": snapshot_date,
+            "snapshot_time": snapshot_time,
+            "run_at": run_at,
+            "row_count": len(docs),
+        }
+
+    with _db_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                delete from public.trend_snapshots
+                where snapshot_date = %s
+                """,
+                (snapshot_date,),
+            )
+            cols = [
+                "snapshot_date", "snapshot_time", "ticker", "trade_date",
+                "close", "dma_20", "dma_50", "rsi_14", "regime", "signal",
+                "run_at",
+            ]
+            placeholders = ", ".join("%s" for _ in cols)
+            values = []
+            for d in docs:
+                values.append((
+                    d["snapshot_date"],
+                    d["snapshot_time"],
+                    d["ticker"],
+                    d["trade_date"],
+                    d["close"],
+                    d["dma_20"],
+                    d["dma_50"],
+                    d["rsi_14"],
+                    d["regime"],
+                    d["signal"],
+                    d["run_at"],
+                ))
+            if values:
+                cur.executemany(
+                    f"insert into public.trend_snapshots ({', '.join(cols)}) values ({placeholders})",
+                    values,
+                )
+        conn.commit()
+    return {
+        "snapshot_date": snapshot_date,
+        "snapshot_time": snapshot_time,
+        "run_at": run_at,
+        "row_count": len(docs),
+    }
+
+
+
+# ------------------------------------------------------------------ trend snapshots (read)
+
+def get_latest_trend(ticker: str) -> list[dict]:
+    """Return the latest trend row for a ticker from Supabase."""
+    if not is_configured():
+        return []
+    if has_rest_config():
+        try:
+            data = _request(
+                "GET",
+                "/rest/v1/trend_snapshots",
+                params={"ticker": f"eq.{ticker}", "order": "snapshot_date.desc", "limit": "1"},
+            )
+            return data or []
+        except Exception:
+            return []
+    with _db_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT snapshot_date, snapshot_time, ticker, trade_date, close,
+                       dma_20, dma_50, rsi_14, regime, signal, run_at
+                FROM public.trend_snapshots
+                WHERE ticker = %s
+                ORDER BY snapshot_date DESC, trade_date DESC
+                LIMIT 1
+                """,
+                (ticker,),
+            )
+            cols = [desc[0] for desc in cur.description]
+            rows = cur.fetchall()
+    return [dict(zip(cols, row)) for row in rows]
+
+
+def get_trend_history(
+    ticker: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> list[dict]:
+    """Return trend history for a ticker from Supabase."""
+    if not is_configured():
+        return []
+    if has_rest_config():
+        try:
+            params = {"ticker": f"eq.{ticker}", "order": "trade_date.asc"}
+            if start_date:
+                params["trade_date"] = f"gte.{start_date}"
+            if end_date:
+                # need a second param for lte; rest.v1 handles one filter per key,
+                # so combine via operator on the same key isn't directly supported.
+                # Use a single combined filter via trade_date range.
+                pass
+            data = _request("GET", "/rest/v1/trend_snapshots", params=params)
+            rows = data or []
+            if end_date:
+                rows = [r for r in rows if str(r.get("trade_date", "")) <= end_date]
+            return rows
+        except Exception:
+            return []
+    with _db_connect() as conn:
+        with conn.cursor() as cur:
+            query = """
+                SELECT snapshot_date, snapshot_time, ticker, trade_date, close,
+                       dma_20, dma_50, rsi_14, regime, signal, run_at
+                FROM public.trend_snapshots
+                WHERE ticker = %s
+            """
+            params: list = [ticker]
+            if start_date:
+                query += " AND trade_date >= %s"
+                params.append(start_date)
+            if end_date:
+                query += " AND trade_date <= %s"
+                params.append(end_date)
+            query += " ORDER BY trade_date ASC"
+            cur.execute(query, tuple(params))
+            cols = [desc[0] for desc in cur.description]
+            rows = cur.fetchall()
+    return [dict(zip(cols, row)) for row in rows]
 
 
 # ------------------------------------------------------------------ screener
@@ -947,6 +1159,87 @@ def get_listing_snapshot(universe: str, snapshot_date: str, slot: str) -> dict |
         "rows": [_row_from_db_to_page(r) for r in raw_rows],
     }
 
+
+
+# ------------------------------------------------------------------ trend snapshot comparison
+
+def list_trend_snapshot_dates(limit: int = 50) -> list[str]:
+    """Return distinct snapshot dates available in trend_snapshots, newest first."""
+    if not is_configured():
+        return []
+    if has_rest_config():
+        try:
+            raw = _request(
+                "GET",
+                "/rest/v1/trend_snapshots",
+                params={
+                    "select": "snapshot_date,run_at",
+                    "order": "snapshot_date.desc,run_at.desc",
+                    "limit": "5000",
+                },
+            ) or []
+            seen: dict[str, str] = {}
+            for row in raw:
+                d = str(row.get("snapshot_date") or "")
+                ra = str(row.get("run_at") or "")
+                if d and (d not in seen or ra > seen[d]):
+                    seen[d] = ra
+            ordered = sorted(seen.keys(), reverse=True)
+            return ordered[:limit]
+        except Exception:
+            return []
+    with _db_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                select snapshot_date, max(run_at) as run_at
+                from public.trend_snapshots
+                group by snapshot_date
+                order by snapshot_date desc
+                limit %s
+                """,
+                (limit,),
+            )
+            rows = cur.fetchall()
+    return [str(r[0].isoformat() if hasattr(r[0], "isoformat") else r[0]) for r in rows]
+
+
+def get_trend_snapshot_by_date(snapshot_date: str) -> list[dict]:
+    """Return all trend rows for a given snapshot_date from Supabase."""
+    if not is_configured():
+        return []
+    if has_rest_config():
+        try:
+            rows = _request(
+                "GET",
+                "/rest/v1/trend_snapshots",
+                params={
+                    "snapshot_date": f"eq.{snapshot_date}",
+                    "select": "*",
+                    "order": "regime,ticker",
+                    "limit": "5000",
+                },
+            ) or []
+            return rows
+        except Exception:
+            return []
+    with _db_connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                select snapshot_date, snapshot_time, ticker, trade_date, close,
+                       dma_20, dma_50, rsi_14, regime, signal, run_at
+                from public.trend_snapshots
+                where snapshot_date = %s
+                order by regime, ticker
+                """,
+                (snapshot_date,),
+            )
+            names = [d[0] for d in cur.description]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
+
+
+# ------------------------------------------------------------------ screener
 
 def get_latest_listing(universe: str = "NIFTY 500") -> dict | None:
     if not is_configured():

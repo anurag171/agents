@@ -3,6 +3,8 @@ import math
 import os
 import threading
 import time
+from dotenv import load_dotenv
+from pathlib import Path
 from datetime import datetime, timezone
 
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
@@ -23,6 +25,8 @@ from engine.fundamental import supabase_store
 from engine.quotes import fetch_tape
 from engine.scraper import scrape_all
 from engine import settings
+from engine.trend.pipeline import ingest_all, latest_status, regime_history
+
 
 WATCHLIST = settings.watchlist_tickers()
 
@@ -57,6 +61,12 @@ def _load_user_llm_env():
             key = key.strip()
             if key.startswith("USER_LLM_") and key not in os.environ:
                 os.environ[key] = value.strip().strip('"').strip("'")
+
+
+_load_user_llm_env()
+
+# Load full .env for SUPABASE_DB_*, WATCHLIST_PATH, etc. (not just USER_LLM_*)
+load_dotenv(Path(__file__).with_name(".env"))
 
 
 _load_user_llm_env()
@@ -502,6 +512,234 @@ def fundamental_listing_status():
     return jsonify(_listing_job_snapshot())
 
 
+# ------------------------------------------------------------------ trend pipeline (ingestion + indicators + storage)
+
+TREND_JOB = {
+    "running": False,
+    "universe": None,
+    "batch_size": 8,
+    "started_at": None,
+    "finished_at": None,
+    "progress": {"done": 0, "total": 0, "symbol": "", "error": None},
+    "result": None,
+    "errors": [],
+    "error": None,
+    "lock": threading.RLock(),
+}
+
+
+def _trend_job_snapshot():
+    with TREND_JOB["lock"]:
+        return {
+            "running": TREND_JOB["running"],
+            "universe": TREND_JOB["universe"],
+            "batch_size": TREND_JOB["batch_size"],
+            "started_at": TREND_JOB["started_at"],
+            "finished_at": TREND_JOB["finished_at"],
+            "progress": dict(TREND_JOB["progress"]),
+            "result": TREND_JOB["result"],
+            "error": TREND_JOB["error"],
+        }
+
+
+def _run_trend_ingest_thread(watchlist_path, batch_size):
+    def on_progress(done, total, symbol, err):
+        with TREND_JOB["lock"]:
+            TREND_JOB["progress"] = {
+                "done": done,
+                "total": total,
+                "symbol": str(symbol),
+                "error": err,
+            }
+
+    try:
+        with TREND_JOB["lock"]:
+            TREND_JOB["running"] = True
+            TREND_JOB["started_at"] = datetime.now(timezone.utc).isoformat()
+            TREND_JOB["finished_at"] = None
+            TREND_JOB["result"] = None
+            TREND_JOB["errors"] = []
+            TREND_JOB["error"] = None
+            TREND_JOB["progress"] = {"done": 0, "total": 0, "symbol": "", "error": None}
+
+        settings = get_settings()
+        wl = watchlist_path or str(settings.watchlist_path)
+        summary = ingest_all(watchlist_path=wl)
+        with TREND_JOB["lock"]:
+            TREND_JOB["result"] = summary
+            TREND_JOB["error"] = None
+    except Exception as exc:
+        with TREND_JOB["lock"]:
+            TREND_JOB["error"] = str(exc)
+            TREND_JOB["result"] = None
+    finally:
+        with TREND_JOB["lock"]:
+            TREND_JOB["running"] = False
+            TREND_JOB["finished_at"] = datetime.now(timezone.utc).isoformat()
+
+
+@app.route("/api/trend/ingest", methods=["POST"])
+def trend_ingest():
+    """Start a background trend ingestion run for the configured watchlist."""
+    payload = request.json or {}
+    watchlist_path = payload.get("watchlist_path")
+    batch_size = int(payload.get("batch_size") or 8)
+    with TREND_JOB["lock"]:
+        already_running = TREND_JOB["running"]
+        if not already_running:
+            TREND_JOB.update({
+                "running": True,
+                "universe": watchlist_path or str(get_settings().watchlist_path),
+                "batch_size": batch_size,
+                "started_at": datetime.now(timezone.utc).isoformat(),
+                "finished_at": None,
+                "progress": {"done": 0, "total": 0, "symbol": "", "error": None},
+                "result": None,
+                "errors": [],
+                "error": None,
+            })
+    if already_running:
+        return jsonify({**_trend_job_snapshot(), "error": "A trend ingest run is already in progress."}), 409
+    t = threading.Thread(
+        target=_run_trend_ingest_thread,
+        args=(watchlist_path, batch_size),
+        daemon=True,
+    )
+    t.start()
+    return jsonify(_trend_job_snapshot()), 202
+
+
+@app.route("/api/trend/ingest/status", methods=["GET"])
+def trend_ingest_status():
+    """Status of the background trend ingest job."""
+    return jsonify(_trend_job_snapshot())
+
+
+@app.route("/api/trend/status", methods=["GET"])
+def trend_status():
+    """Latest regime + signal per ticker from storage."""
+    try:
+        data = latest_status()
+        return jsonify({"tickers": data})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/trend/query", methods=["GET"])
+def trend_query():
+    """Regime history for a single ticker."""
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not ticker:
+        return jsonify({"error": "ticker is required"}), 400
+    if not ticker.endswith((".NS", ".BO")):
+        ticker = ticker + ".NS"
+    start_date = request.args.get("start_date") or None
+    end_date = request.args.get("end_date") or None
+    try:
+        rows = regime_history(ticker, start_date=start_date, end_date=end_date)
+        return jsonify({"ticker": ticker, "rows": rows})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+# ------------------------------------------------------------------ trend cron (Vercel / scheduled)
+
+
+def _cron_authorized() -> bool:
+    expected = os.environ.get("TREND_CRON_SECRET", "")
+    if not expected:
+        return False
+    provided = (
+        request.headers.get("X-Cron-Secret")
+        or request.headers.get("x-cron-secret")
+        or request.args.get("secret")
+    )
+    return provided == expected
+
+
+@app.route("/api/trend/cron", methods=["POST", "GET"])
+def trend_cron():
+    """Synchronous one-off trend ingestion for schedulers / Vercel Cron.
+
+    Protected by TREND_CRON_SECRET. Runs ingest_all() inline and returns the
+    summary (no background thread -- safe for serverless containers).
+    """
+    if not _cron_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    if not supabase_store.is_configured():
+        return jsonify({"error": "Supabase not configured"}), 503
+    settings = get_settings()
+    try:
+        summary = ingest_all(watchlist_path=str(settings.watchlist_path))
+        rows = summary.get("rows") or []
+        supabase_saved = None
+        if rows:
+            supabase_saved = supabase_store.save_trend_snapshot(rows)
+        return jsonify({
+            "ok": True,
+            "summary": {
+                "total_tickers": summary.get("total_tickers"),
+                "success_tickers": summary.get("success_tickers"),
+                "failed_count": summary.get("failed_count"),
+                "rows_ingested": summary.get("rows_ingested"),
+                "failure_fraction": summary.get("failure_fraction"),
+                "circuit_breaker_tripped": summary.get("circuit_breaker_tripped"),
+            },
+            "supabase_saved": supabase_saved,
+            "errors": summary.get("failed_tickers", []),
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+# ------------------------------------------------------------------ listing cron (Vercel / scheduled)
+
+
+def _listing_cron_authorized() -> bool:
+    expected = os.environ.get("LISTING_CRON_SECRET", "")
+    if not expected:
+        return False
+    provided = (
+        request.headers.get("X-Cron-Secret")
+        or request.headers.get("x-cron-secret")
+        or request.args.get("secret")
+    )
+    return provided == expected
+
+
+@app.route("/api/listing/cron", methods=["POST", "GET"])
+def listing_cron():
+    """Synchronous one-off listing job for schedulers / Vercel Cron.
+
+    Protected by LISTING_CRON_SECRET. Runs run_listing_job() inline and returns
+    the summary (no background thread -- safe for serverless containers).
+    """
+    if not _listing_cron_authorized():
+        return jsonify({"error": "unauthorized"}), 401
+    if not supabase_store.is_configured():
+        return jsonify({"error": "Supabase not configured"}), 503
+    try:
+        result = run_listing_job(
+            universe="NIFTY 500",
+            slot=None,
+            min_passed=5,
+            max_workers=8,
+            use_llm=True,
+        )
+        return jsonify({
+            "ok": True,
+            "universe": result["universe"],
+            "slot": result["slot"],
+            "row_count": len(result["rows"]),
+            "qualifying": result["qualifying"],
+            "llm_reconfirmed": result["llm_reconfirmed"],
+            "snapshot": result["snapshot"],
+            "errors": result["errors"],
+        })
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
 # ------------------------------------------------------------------ fundamental UI pages
 
 @app.route("/fundamental/screen")
@@ -521,12 +759,114 @@ def fundamental_listing_page():
     )
 
 
+# ------------------------------------------------------------------ trend background scheduler
+
+
+TREND_SCHEDULER = {
+    "enabled": False,
+    "running": False,
+    "last_run": None,
+    "last_summary": None,
+    "last_error": None,
+    "lock": threading.RLock(),
+}
+
+
+def _trend_scheduler_loop() -> None:
+    """Background thread: run trend ingestion daily at 18:30 IST."""
+    import time as _time
+    from zoneinfo import ZoneInfo
+    IST = ZoneInfo("Asia/Kolkata")
+
+    while True:
+        with TREND_SCHEDULER["lock"]:
+            enabled = TREND_SCHEDULER["enabled"]
+        if not enabled:
+            _time.sleep(5)
+            continue
+
+        # Compute next 18:30 IST
+        now = datetime.now(IST)
+        target = now.replace(hour=18, minute=30, second=0, microsecond=0)
+        if target <= now:
+            from datetime import timedelta
+            target = target + timedelta(days=1)
+
+        _time.sleep(min(60.0, max(1.0, (target - datetime.now(IST)).total_seconds())))
+
+        # Wait until target time
+        while True:
+            with TREND_SCHEDULER["lock"]:
+                if not TREND_SCHEDULER["enabled"]:
+                    break
+            remaining = (target - datetime.now(IST)).total_seconds()
+            if remaining <= 0:
+                break
+            _time.sleep(min(30.0, max(0.5, remaining)))
+
+        with TREND_SCHEDULER["lock"]:
+            if not TREND_SCHEDULER["enabled"]:
+                break
+            TREND_SCHEDULER["running"] = True
+
+        try:
+            if not supabase_store.is_configured():
+                raise RuntimeError("Supabase not configured")
+            if supabase_store.has_db_config():
+                supabase_store.ensure_schema()
+            settings = get_settings()
+            summary = ingest_all(watchlist_path=str(settings.watchlist_path))
+            rows = summary.get("rows") or []
+            supabase_saved = None
+            if rows:
+                supabase_saved = supabase_store.save_trend_snapshot(rows)
+                summary["supabase_saved"] = supabase_saved
+            with TREND_SCHEDULER["lock"]:
+                TREND_SCHEDULER["last_run"] = datetime.now(IST).isoformat()
+                TREND_SCHEDULER["last_summary"] = summary
+                TREND_SCHEDULER["last_error"] = None
+                TREND_SCHEDULER["running"] = False
+        except Exception as exc:
+            with TREND_SCHEDULER["lock"]:
+                TREND_SCHEDULER["last_error"] = str(exc)
+                TREND_SCHEDULER["running"] = False
+
+
+@app.route("/api/trend/scheduler/status", methods=["GET"])
+def trend_scheduler_status():
+    """Background trend scheduler status."""
+    with TREND_SCHEDULER["lock"]:
+        return jsonify(dict(TREND_SCHEDULER))
+
+
+@app.route("/api/trend/scheduler/toggle", methods=["POST"])
+def trend_scheduler_toggle():
+    """Enable/disable the background trend scheduler thread."""
+    payload = request.json or {}
+    enable = bool(payload.get("enabled", True))
+    with TREND_SCHEDULER["lock"]:
+        was_enabled = TREND_SCHEDULER["enabled"]
+        TREND_SCHEDULER["enabled"] = enable
+        if enable and not was_enabled:
+            t = threading.Thread(target=_trend_scheduler_loop, daemon=True)
+            t.start()
+    return jsonify({"enabled": TREND_SCHEDULER["enabled"]})
+
+
 def start_worker():
     t = threading.Thread(target=_loop, daemon=True)
     t.start()
 
 
 start_worker()
+
+# Auto-enable the trend background scheduler so it runs daily at 18:30 IST
+# without anyone needing to hit an endpoint.
+with TREND_SCHEDULER["lock"]:
+    if not TREND_SCHEDULER["enabled"]:
+        TREND_SCHEDULER["enabled"] = True
+        _t = threading.Thread(target=_trend_scheduler_loop, daemon=True)
+        _t.start()
 
 if __name__ == "__main__":
     threading.Thread(target=_build, daemon=True).start()
