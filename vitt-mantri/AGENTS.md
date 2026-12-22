@@ -1,4 +1,4 @@
-# AGENTS.md — vitt-mantri
+﻿# AGENTS.md — vitt-mantri
 
 High-signal instructions for agents working in this repo. Every line answers: "Would an agent likely miss this without help?"
 
@@ -79,6 +79,17 @@ Flask health: `GET http://127.0.0.1:8000/health` → 200.
 Streamlit health: `GET http://127.0.0.1:8766/_stcore/health` → 200; `/screener` → 200; `/listing` → 200.
 
 No lint/typecheck config; `py_compile` is the de-facto check.
+
+`tests/test_vercel_entrypoints.py` guards both Vercel deploy traps below:
+`.venv\Scripts\python.exe -m pytest tests/test_vercel_entrypoints.py -q`
+
+## Vercel deploy budget (do not regress)
+
+- **Entrypoint shape:** every `api/*.py` must expose a top-level `class handler(BaseHTTPRequestHandler)` (or an `app`/`application` WSGI callable). A `def handler(request)` fails the build with *Could not find a top-level "app", "application", or "handler"*.
+- **500 MB function limit:** `requirements.txt` is the *runtime* set for the Vercel bundle. It must stay lean — currently ~181 MB of Linux wheels. `streamlit` (→ pyarrow, pydeck, pillow, narwhals), `altair`, `sqlalchemy`, `fastapi[standard]` are local-dashboard only and belong in `requirements-dev.txt`; they pushed the bundle to 519.21 MB and broke the deploy.
+- Local dev setup is now `pip install -r requirements-dev.txt` (it includes `-r requirements.txt`).
+- `.vercelignore` excludes `.venv/` (~455 MB), `__pycache__`, `.env`, `tests/` and the Streamlit entrypoints from the upload. Secrets must live in Vercel Project Environment Variables, not `.env`.
+- Adding a package: check its unpacked size first (`pip install --target` into a temp dir on `--platform manylinux2014_x86_64`), since one binary dep can add tens of MB.
 
 ## Windows quirks
 
