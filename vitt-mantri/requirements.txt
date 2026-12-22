@@ -1,4 +1,4 @@
-﻿# Runtime dependencies for the Vercel deployment (app.py + api/*.py functions).
+# Runtime dependencies for the Vercel deployment (app.py + api/*.py functions).
 # Vercel caps the deployable bundle at 500 MB, so keep this file lean.
 # Local-only UI / analytics deps (streamlit, altair, sqlalchemy) live in
 # requirements-dev.txt and must NOT be added back here.

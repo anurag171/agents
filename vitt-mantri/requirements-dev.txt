@@ -1,4 +1,4 @@
-﻿# Local-only dependencies: Streamlit dashboards (dashboard.py, listing_page.py,
+# Local-only dependencies: Streamlit dashboards (dashboard.py, listing_page.py,
 # control_panel.py, trend_compare.py). None of these files are deployed to
 # Vercel (vercel.json routes every path to app.py), and installing them here
 # would bloat the serverless bundle by ~275 MB.

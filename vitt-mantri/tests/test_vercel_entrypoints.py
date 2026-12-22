@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import ast
 from pathlib import Path
@@ -110,3 +110,15 @@ def test_vercelignore_excludes_local_venv_and_env():
     }
     for needed in (".venv/", ".env", "**/__pycache__/"):
         assert needed in lines, f".vercelignore must exclude {needed}"
+
+
+def test_requirements_have_no_utf8_bom():
+    """PowerShell 5's `Set-Content -Encoding utf8` prepends a BOM; pip chokes on it:
+    "could not parse requirements.txt: Unexpected '\\ufeff', expected '-c', '-e', '-r'..."
+    """
+    for name in ("requirements.txt", "requirements-dev.txt"):
+        raw = (ROOT / name).read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), f"{name} starts with a UTF-8 BOM"
+        assert not raw.startswith(b"\xff\xfe") and not raw.startswith(b"\xfe\xff"), (
+            f"{name} is UTF-16; write it as UTF-8 without BOM"
+        )

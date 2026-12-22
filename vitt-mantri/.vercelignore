@@ -1,4 +1,4 @@
-﻿# Never ship local environments, caches or dev-only tooling to Vercel.
+# Never ship local environments, caches or dev-only tooling to Vercel.
 # (.venv alone is ~455 MB; Vercel rejects any bundle over 500 MB.)
 .venv/
 venv/

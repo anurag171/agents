@@ -1,4 +1,4 @@
-﻿# AGENTS.md — vitt-mantri
+# AGENTS.md — vitt-mantri
 
 High-signal instructions for agents working in this repo. Every line answers: "Would an agent likely miss this without help?"
 
